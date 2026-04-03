@@ -1,0 +1,40 @@
+services:
+  # FastAPI Backend (Production)
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ams-backend-prod
+    environment:
+      ENV: prod
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_SCHEMA: ${DB_SCHEMA:-public}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    networks:
+      - ams-network-prod
+    restart: unless-stopped
+
+  # React Frontend (Production)
+  frontend:
+    build:
+      context: ./sensor-stream
+      dockerfile: Dockerfile
+    container_name: ams-frontend-prod
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - ams-network-prod
+    restart: unless-stopped
+
+networks:
+  ams-network-prod:
+    driver: bridge

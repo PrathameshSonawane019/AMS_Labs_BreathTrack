@@ -1,0 +1,66 @@
+services:
+  # PostgreSQL Database
+  database:
+    image: postgres:15-alpine
+    container_name: ams-database
+    environment:
+      POSTGRES_DB: ${DB_NAME:-breathsense}
+      POSTGRES_USER: ${DB_USER:-breathsense_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-root}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-breathsense_user}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ams-network
+
+  # FastAPI Backend
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ams-backend
+    environment:
+      ENV: local
+      DB_HOST: database
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-breathsense}
+      DB_USER: ${DB_USER:-breathsense_user}
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+    ports:
+      - "8000:8000"
+    depends_on:
+      database:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+    networks:
+      - ams-network
+    restart: unless-stopped
+
+  # React Frontend
+  frontend:
+    build:
+      context: ./sensor-stream
+      dockerfile: Dockerfile
+    container_name: ams-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    networks:
+      - ams-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  ams-network:
+    driver: bridge

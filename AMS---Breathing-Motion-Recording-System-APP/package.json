@@ -1,0 +1,4 @@
+{
+  "private": true,
+  "description": "This root package file is intentionally minimal. Use sensor-stream/package.json for frontend dependencies."
+}
