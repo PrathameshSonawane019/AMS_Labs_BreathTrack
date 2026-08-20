@@ -81,160 +81,114 @@ const Register = () => {
   // ------------------------------------------------------
 
   return (
-    <>
-      {/* FULL SCREEN BACKGROUND */}
-      <div
-        style={{
-          position: "fixed",
-          inset: 0,
-          backgroundImage: "url('/bg_img.jpg')",
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-          backgroundRepeat: "no-repeat",
-          zIndex: -1
-        }}
-      />
-
-      {/* CENTERING LAYER */}
-      <div
-        style={{
-          position: "fixed",
-          inset: 0,
-          display: "grid",
-          placeItems: "center",
-          padding: "40px 0",   // 👈 top & bottom space
-          overflowY: "auto"
-        }}
-      >
-
-        <div style={{ padding: "50px", fontFamily: "Arial", backgroundColor: "#f2f8ff", borderRadius: "10px", width: "325px", boxShadow: "0px 0px 10px rgba(0,0,0,0.1)"}}>
-          <h2 style={{ textAlign: "center", marginBottom: "30px", color: "#333" }}>🩺 Breathsens control</h2>
-          <h3 style={{ textAlign: "center", marginBottom: "20px", color: "#333" }}>Register</h3>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Patient ID</label>
-            <input
-              type="number"
-              name="PatientId"
-              value={formData.PatientId}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            />
-            {errors.PatientId && <div style={{ color: "red", fontSize: "12px" }}>{errors.PatientId}</div>}
+    <main className="auth-page">
+      <section className="auth-shell auth-shell--wide" aria-label="Create a Breathsens patient profile">
+        <aside className="auth-brand">
+          <div className="brand-lockup">
+            <img src="/logo.png" alt="Breathsens logo" />
+            <span>Breathsens</span>
           </div>
 
-          <div style={{ marginBottom: "15px" }}>
-            <label>Weight (Kg)</label>
-            <input
-              type="number"
-              name="Weight"
-              value={formData.Weight}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            />
-            {errors.Weight && <div style={{ color: "red", fontSize: "12px" }}>{errors.Weight}</div>}
+          <div className="auth-brand-copy">
+            <p className="eyebrow">Patient onboarding</p>
+            <h1>Begin with a better baseline.</h1>
+            <p>
+              Create a complete patient profile so every recording is paired
+              with the context needed for meaningful respiratory analysis.
+            </p>
           </div>
 
-          <div style={{ marginBottom: "15px" }}>
-            <label>Height (cm)</label>
-            <input
-              type="number"
-              name="Height"
-              value={formData.Height}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            />
-            {errors.Height && <div style={{ color: "red", fontSize: "12px" }}>{errors.Height}</div>}
+          <div className="auth-feature-list" aria-label="Profile benefits">
+            <span>Personal profile</span>
+            <span>Test history</span>
+            <span>Measurement context</span>
           </div>
+        </aside>
 
-          <div style={{ marginBottom: "15px" }}>
-            <label>Waist circumference (cm)</label>
-            <input
-              type="number"
-              name="Waist_circumference"
-              value={formData.Waist_circumference}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            />
-            {errors.Waist_circumference && <div style={{ color: "red", fontSize: "12px" }}>{errors.Waist_circumference}</div>}
+        <div className="auth-panel">
+          <div className="auth-card auth-card--wide">
+            <div className="auth-icon" aria-hidden="true">＋</div>
+            <header className="auth-header">
+              <p className="eyebrow">New patient</p>
+              <h2>Create a patient profile</h2>
+              <p>Enter the baseline details below. All fields are used exactly as before.</p>
+            </header>
+
+            <div className="auth-form">
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="register-patient-id">Patient ID</label>
+                  <input id="register-patient-id" type="number" name="PatientId" value={formData.PatientId} onChange={handleInputChange} />
+                  {errors.PatientId && <p className="field-error">{errors.PatientId}</p>}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="register-dob">Date of birth</label>
+                  <input id="register-dob" type="date" name="dob" value={formData.dob} max={new Date().toISOString().split("T")[0]} onChange={handleInputChange} />
+                  {errors.dob && <p className="field-error">{errors.dob}</p>}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="register-weight">Weight (kg)</label>
+                  <input id="register-weight" type="number" name="Weight" value={formData.Weight} onChange={handleInputChange} />
+                  {errors.Weight && <p className="field-error">{errors.Weight}</p>}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="register-height">Height (cm)</label>
+                  <input id="register-height" type="number" name="Height" value={formData.Height} onChange={handleInputChange} />
+                  {errors.Height && <p className="field-error">{errors.Height}</p>}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="register-waist">Waist circumference (cm)</label>
+                  <input id="register-waist" type="number" name="Waist_circumference" value={formData.Waist_circumference} onChange={handleInputChange} />
+                  {errors.Waist_circumference && <p className="field-error">{errors.Waist_circumference}</p>}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="register-chest">Chest circumference (cm)</label>
+                  <input id="register-chest" type="number" name="Chest_circumference" value={formData.Chest_circumference} onChange={handleInputChange} />
+                  {errors.Chest_circumference && <p className="field-error">{errors.Chest_circumference}</p>}
+                </div>
+
+                <div className="field field--full">
+                  <label htmlFor="register-gender">Gender</label>
+                  <select id="register-gender" name="gender" value={formData.gender} onChange={handleInputChange}>
+                    <option value="">Select gender</option>
+                    <option value="Mann">Male</option>
+                    <option value="Frau">Female</option>
+                    <option value="Andere">Other</option>
+                  </select>
+                  {errors.gender && <p className="field-error">{errors.gender}</p>}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="register-password">Password</label>
+                  <input id="register-password" type="password" name="password" value={formData.password} onChange={handleInputChange} autoComplete="new-password" />
+                  {errors.password && <p className="field-error">{errors.password}</p>}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="register-confirm-password">Confirm password</label>
+                  <input id="register-confirm-password" type="password" name="confirmPassword" value={formData.confirmPassword} onChange={handleInputChange} autoComplete="new-password" />
+                  {errors.confirmPassword && <p className="field-error">{errors.confirmPassword}</p>}
+                </div>
+              </div>
+
+              <button type="button" className="btn btn--primary btn--block" onClick={handleSignup}>
+                Create patient profile
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+
+            <p className="auth-footer">
+              Already registered? <a href="/login">Return to sign in</a>
+            </p>
           </div>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Chest circumference (cm)</label>
-            <input
-              type="number"
-              name="Chest_circumference"
-              value={formData.Chest_circumference}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            />
-            {errors.Chest_circumference && <div style={{ color: "red", fontSize: "12px" }}>{errors.Chest_circumference}</div>}
-          </div>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Date of Birth</label>
-            <input type="date" name="dob" value={formData.dob}
-              max={new Date().toISOString().split("T")[0]}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }} 
-            />
-            {errors.dob && <div style={{ color: "red", fontSize: "12px" }}>{errors.dob}</div>}
-          </div>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Gender</label>
-            <select
-              name="gender"
-              value={formData.gender}
-              onChange={handleInputChange}
-              style={{ width: "325px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            >
-              <option value="">Select gender</option>
-              <option value="Mann">Male</option>
-              <option value="Frau">Female</option>
-              <option value="Andere">Other</option>
-            </select>
-            {errors.gender && <div style={{ color: "red", fontSize: "12px" }}>{errors.gender}</div>}
-          </div>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Password</label>
-            <input
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-              autoComplete="new-password"
-            />
-            {errors.password && <div style={{ color: "red", fontSize: "12px" }}>{errors.password}</div>}
-          </div>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Confirm Password</label>
-            <input
-              type="password"
-              name="confirmPassword"
-              value={formData.confirmPassword}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-              autoComplete="new-password"
-            />
-            {errors.confirmPassword && <div style={{ color: "red", fontSize: "12px" }}>{errors.confirmPassword}</div>}
-          </div>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Already a user? Click&nbsp;
-              <a href="/login">here</a>
-            </label>
-          </div>
-
-          <button onClick={handleSignup} style={{ backgroundColor: "#007bff", color: "#fff", padding: "10px", width: "325px", marginTop: "10px", border: "none", borderRadius: "4px" }}>
-            Register User
-          </button>
         </div>
-      </div>
-    </>
+      </section>
+    </main>
   );
 };
 

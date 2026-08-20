@@ -216,169 +216,113 @@ const PatientInfo = () => {
   };
 
   return (
-    <div style={{ padding: "50px", fontFamily: "Arial", backgroundColor: "#f2f8ff", borderRadius: "10px", width: "325px", margin: "30px auto", boxShadow: "0px 0px 10px rgba(0,0,0,0.1)" }}>
-      <h2 style={{ textAlign: "center", marginBottom: "30px", color: "#333" }}>🩺 Breathsens control</h2>
-      <div style={{ position: "relative", marginBottom: "20px" }}>
-        <h3 style={{ textAlign: "center", marginBottom: "0px", color: "#333" }}>Patient Details</h3>
-        {/* Edit button: top-right corner of the Patient Details */}
-        <button
-          onClick={onEditClick}
-          aria-pressed={editMode}
-          title={
-            editMode ? (hasChanges ? "Please save changes before leaving edit mode" : "Exit edit mode") : "Edit patient details"
-          }
-          style={{
-            position: "absolute",
-            right: "0",
-            top: "0",
-            transform: "translate(-10px, 10px)",
-            border: "none",
-            width: "36px",
-            height: "36px",
-            borderRadius: "6px",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
-            backgroundColor: editMode ? "#007bff" : "#ccc",
-            color: "#fff",
-          }}
-        >
-          {/* Inline pencil icon */}
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="currentColor"
-          >
-            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM21.7 7.04a1 1 0 000-1.41l-3.34-3.34a1 1 0 00-1.41 0l-1.83 1.83 4.75 4.75 1.83-1.83z" />
-          </svg>
-        </button>
-      </div>
+    <main className="page-shell">
+      <div className="page-container">
+        <header className="page-header">
+          <p className="eyebrow">Patient workspace</p>
+          <h1>Profile & measurement setup</h1>
+          <p>
+            Review the patient baseline before beginning a new synchronized
+            breathing-motion recording.
+          </p>
+        </header>
 
-      <div style={{ marginBottom: "15px" }}>
-        <label>Patient ID</label>
-        <input disabled
-          type="number"
-          name="PatientId"
-          value={formData.PatientId}
-          onChange={handleInputChange}
-          style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        />
-        {errors.PatientId && <div style={{ color: "red", fontSize: "12px" }}>{errors.PatientId}</div>}
-      </div>
-
-      <div style={{ marginBottom: "15px" }}>
-        <label>Test ID</label>
-        <input disabled
-          type="number"
-          name="TestId"
-          value={formData.TestId}
-          onChange={handleInputChange}
-          style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        />
-        {errors.TestId && <div style={{ color: "red", fontSize: "12px" }}>{errors.TestId}</div>}
-      </div>
-
-      <div style={{ marginBottom: "15px" }}>
-        <label>Weight (Kg)</label>
-        <input disabled={!editMode}
-          type="number"
-          name="Weight"
-          value={formData.Weight}
-          onChange={handleInputChange}
-          style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        />
-        {errors.Weight && <div style={{ color: "red", fontSize: "12px" }}>{errors.Weight}</div>}
-      </div>
-
-      <div style={{ marginBottom: "15px" }}>
-        <label>Height (cm)</label>
-        <input disabled={!editMode}
-          type="number"
-          name="Height"
-          value={formData.Height}
-          onChange={handleInputChange}
-          style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        />
-        {errors.Height && <div style={{ color: "red", fontSize: "12px" }}>{errors.Height}</div>}
-      </div>
-
-      <div style={{ marginBottom: "15px" }}>
-        <label>Waist circumference (cm)</label>
-        <input disabled={!editMode}
-          type="number"
-          name="Waist_circumference"
-          value={formData.Waist_circumference}
-          onChange={handleInputChange}
-          style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        />
-        {errors.Waist_circumference && <div style={{ color: "red", fontSize: "12px" }}>{errors.Waist_circumference}</div>}
-      </div>
-
-      <div style={{ marginBottom: "15px" }}>
-        <label>Chest circumference (cm)</label>
-        <input disabled={!editMode}
-          type="number"
-          name="Chest_circumference"
-          value={formData.Chest_circumference}
-          onChange={handleInputChange}
-          style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        />
-        {errors.Chest_circumference && <div style={{ color: "red", fontSize: "12px" }}>{errors.Chest_circumference}</div>}
-      </div>
-
-      <div style={{ marginBottom: "15px" }}>
-        <label>Age</label>
-        <input disabled
-          type="number"
-          name="age"
-          value={formData.age}
-          onChange={handleInputChange}
-          style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        />
-        {errors.age && <div style={{ color: "red", fontSize: "12px" }}>{errors.age}</div>}
-      </div>
-
-      <div style={{ marginBottom: "15px" }}>
-        <label>Gender</label>
-        <select disabled /* keep gender disabled always as requested */
-          name="gender"
-          value={formData.gender}
-          onChange={handleInputChange}
-          style={{ width: "325px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-        >
-          <option value="">Select gender</option>
-          <option value="Mann">Male</option>
-          <option value="Frau">Female</option>
-          <option value="Andere">Other</option>
-        </select>
-        {errors.gender && <div style={{ color: "red", fontSize: "12px" }}>{errors.gender}</div>}
-      </div>
-
-      <button onClick={handlePatientInfo} disabled={!editMode || !hasChanges} style={{ backgroundColor: (editMode && hasChanges) ? "#007bff" : "#ccc", color: "#fff", padding: "10px", width: "325px", marginTop: "10px", border: "none", borderRadius: "4px", cursor: (editMode && hasChanges) ? 'pointer' : 'default' }}>
-        Update Info
-      </button>
-
-      <hr style={{ margin: "20px 0" }} />
-
-      {/* <div style={{ marginBottom: "10px" }}>
-        {Object.keys(espMacMap).map((esp) => (
-          <div key={esp} style={{ marginBottom: "8px" }}>
-            <button onClick={() => checkConnection(esp)} style={{ backgroundColor: "#28a745", color: "#fff", padding: "8px", width: "325px", borderRadius: "4px", border: "none" }}>
-              Check {esp} Connection
+        <section className="patient-card" aria-labelledby="patient-details-title">
+          <header className="patient-card-header">
+            <div>
+              <h2 id="patient-details-title">Patient details</h2>
+              <p>{editMode ? "Edit mode is active" : "Profile fields are locked for safe review"}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onEditClick}
+              aria-pressed={editMode}
+              aria-label={editMode ? "Exit edit mode" : "Edit patient details"}
+              title={editMode ? (hasChanges ? "Please save changes before leaving edit mode" : "Exit edit mode") : "Edit patient details"}
+              className={`icon-btn${editMode ? " icon-btn--active" : ""}`}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM21.7 7.04a1 1 0 000-1.41l-3.34-3.34a1 1 0 00-1.41 0l-1.83 1.83 4.75 4.75 1.83-1.83z" />
+              </svg>
             </button>
-            <p style={{ marginTop: "5px", color: "#555" }}>{espStatuses[esp]}</p>
-          </div>
-        ))}
-      </div> */}
+          </header>
 
-      <button onClick={() => navigate("/main")} disabled={editMode} title={editMode ? "Save changes to continue" : "Start to measure"} style={{ width: "325px", padding: "8px", backgroundColor: editMode ? "#ccc" : "#ffc107", border: "none", borderRadius: "4px", cursor: editMode ? 'default' : 'pointer' }}>
-        Start to measure
-      </button>
-    </div>
+          <div className="patient-form">
+            <div className="patient-grid">
+              <div className="field">
+                <label htmlFor="patient-id">Patient ID</label>
+                <input id="patient-id" disabled type="number" name="PatientId" value={formData.PatientId} onChange={handleInputChange} />
+                {errors.PatientId && <p className="field-error">{errors.PatientId}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="test-id">Next test ID</label>
+                <input id="test-id" disabled type="number" name="TestId" value={formData.TestId} onChange={handleInputChange} />
+                {errors.TestId && <p className="field-error">{errors.TestId}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="patient-weight">Weight (kg)</label>
+                <input id="patient-weight" disabled={!editMode} type="number" name="Weight" value={formData.Weight} onChange={handleInputChange} />
+                {errors.Weight && <p className="field-error">{errors.Weight}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="patient-height">Height (cm)</label>
+                <input id="patient-height" disabled={!editMode} type="number" name="Height" value={formData.Height} onChange={handleInputChange} />
+                {errors.Height && <p className="field-error">{errors.Height}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="patient-waist">Waist circumference (cm)</label>
+                <input id="patient-waist" disabled={!editMode} type="number" name="Waist_circumference" value={formData.Waist_circumference} onChange={handleInputChange} />
+                {errors.Waist_circumference && <p className="field-error">{errors.Waist_circumference}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="patient-chest">Chest circumference (cm)</label>
+                <input id="patient-chest" disabled={!editMode} type="number" name="Chest_circumference" value={formData.Chest_circumference} onChange={handleInputChange} />
+                {errors.Chest_circumference && <p className="field-error">{errors.Chest_circumference}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="patient-age">Age</label>
+                <input id="patient-age" disabled type="number" name="age" value={formData.age} onChange={handleInputChange} />
+                {errors.age && <p className="field-error">{errors.age}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="patient-gender">Gender</label>
+                <select id="patient-gender" disabled name="gender" value={formData.gender} onChange={handleInputChange}>
+                  <option value="">Select gender</option>
+                  <option value="Mann">Male</option>
+                  <option value="Frau">Female</option>
+                  <option value="Andere">Other</option>
+                </select>
+                {errors.gender && <p className="field-error">{errors.gender}</p>}
+              </div>
+            </div>
+
+            <div className="patient-actions">
+              <button type="button" className="btn btn--primary" onClick={handlePatientInfo} disabled={!editMode || !hasChanges}>
+                Save patient updates
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="patient-next">
+          <div>
+            <h3>Ready for a new measurement?</h3>
+            <p>Continue to connect the spirometer and live sensor stream.</p>
+          </div>
+          <button type="button" className="btn btn--warning" onClick={() => navigate("/main")} disabled={editMode} title={editMode ? "Save changes to continue" : "Start to measure"}>
+            Start measurement
+            <span aria-hidden="true">→</span>
+          </button>
+        </section>
+      </div>
+    </main>
   );
 };
 
