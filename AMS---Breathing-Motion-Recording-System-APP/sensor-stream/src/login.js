@@ -44,69 +44,79 @@ const Login = () => {
 };
 
   return (
-    <>
-      {/* FULL-SCREEN BACKGROUND */}
-      <div
-        style={{
-          position: "fixed",
-          inset: 0,
-          backgroundImage: "url('/bg_img.jpg')",
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-          backgroundRepeat: "no-repeat",
-          zIndex: -1
-        }}
-      />
-
-      {/* FULL-SCREEN CENTERING LAYER */}
-      <div
-        style={{
-          position: "fixed",
-          inset: 0,
-          display: "grid",
-          placeItems: "center"
-        }}
-      >
-
-        <div style={{ padding: "50px", fontFamily: "Arial", backgroundColor: "#f2f8ff", borderRadius: "10px", width: "325px", boxShadow: "0px 0px 10px rgba(0,0,0,0.1)"}}>
-          <h2 style={{ textAlign: "center", marginBottom: "30px", color: "#333" }}>🩺 Breathsens control</h2>
-          <h3 style={{ textAlign: "center", marginBottom: "20px", color: "#333" }}>Login</h3>
-
-          <div style={{ marginBottom: "15px" }}>
-            <label>Patient ID</label>
-            <input
-              type="text"
-              name="PatientId"
-              value={formData.PatientId}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            />
-            {errors.PatientId && <div style={{ color: "red", fontSize: "12px" }}>{errors.PatientId}</div>}
+    <main className="auth-page">
+      <section className="auth-shell" aria-label="Breathsens login">
+        <aside className="auth-brand">
+          <div className="brand-lockup">
+            <img src="/logo.png" alt="Breathsens logo" />
+            <span>Breathsens</span>
           </div>
 
-          <div style={{ marginBottom: "15px" }}>
-            <label>Password</label>
-            <input
-              type="password"
-              name="Password"
-              value={formData.Password}
-              onChange={handleInputChange}
-              style={{ width: "305px", padding: "10px", borderRadius: "4px", border: "1px solid #ccc", marginTop: "5px" }}
-            />
-            {errors.Password && <div style={{ color: "red", fontSize: "12px" }}>{errors.Password}</div>}
+          <div className="auth-brand-copy">
+            <p className="eyebrow">Respiratory intelligence</p>
+            <h1>Every breath, made visible.</h1>
+            <p>
+              A focused workspace for real-time respiratory motion monitoring,
+              synchronized sensor capture, and patient-centered analysis.
+            </p>
           </div>
 
-          <div style={{ marginBottom: "15px" }}>
-            <lable>New user? Register&nbsp;
-                <a href="/register">here</a>
-            </lable>
-            
+          <div className="auth-feature-list" aria-label="Platform features">
+            <span>Live monitoring</span>
+            <span>Sensor sync</span>
+            <span>Secure records</span>
           </div>
+        </aside>
 
-          <button onClick={handleLogin} style={{ backgroundColor: "#007bff", color: "#fff", padding: "10px", width: "325px", marginTop: "10px", border: "none", borderRadius: "4px" }}>Login</button>
+        <div className="auth-panel">
+          <div className="auth-card">
+            <div className="auth-icon" aria-hidden="true">↗</div>
+            <header className="auth-header">
+              <p className="eyebrow">Welcome back</p>
+              <h2>Sign in to your workspace</h2>
+              <p>Enter your patient credentials to continue to the monitoring dashboard.</p>
+            </header>
+
+            <div className="auth-form">
+              <div className="field">
+                <label htmlFor="login-patient-id">Patient ID</label>
+                <input
+                  id="login-patient-id"
+                  type="text"
+                  name="PatientId"
+                  value={formData.PatientId}
+                  onChange={handleInputChange}
+                  inputMode="numeric"
+                />
+                {errors.PatientId && <p className="field-error">{errors.PatientId}</p>}
+              </div>
+
+              <div className="field">
+                <label htmlFor="login-password">Password</label>
+                <input
+                  id="login-password"
+                  type="password"
+                  name="Password"
+                  value={formData.Password}
+                  onChange={handleInputChange}
+                  autoComplete="current-password"
+                />
+                {errors.Password && <p className="field-error">{errors.Password}</p>}
+              </div>
+
+              <button type="button" className="btn btn--primary btn--block" onClick={handleLogin}>
+                Sign in
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+
+            <p className="auth-footer">
+              New to Breathsens? <a href="/register">Create a patient profile</a>
+            </p>
+          </div>
         </div>
-      </div>  
-    </>
+      </section>
+    </main>
   );
 };
 

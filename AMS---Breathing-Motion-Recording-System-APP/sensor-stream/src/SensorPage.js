@@ -263,20 +263,23 @@ function downloadCombinedValuesCSV(allData, spirometerData, filename = "combined
 
 // ---------------- Chart Component ----------------
 function Chart({ data, keys, title, yAxisDomain }) {
-  const colors = ["#8884d8", "#82ca9d", "#ff7300", "#0088FE", "#00C49F", "#FFBB28"];
+  const colors = ["#0b7a75", "#2563eb", "#e88924", "#7c3aed", "#0f9f75", "#dc4c64"];
 
   return (
-    <div style={{ marginBottom: "30px", padding: "15px", backgroundColor: "#f8f9fa", borderRadius: "5px" }}>
-      <h3 style={{ color: "#495057", marginBottom: "15px" }}>{title}</h3>
+    <div className="chart-card">
+      <h3>{title}</h3>
       <ResponsiveContainer width="100%" height={250}>
         <LineChart data={data}>
-          <CartesianGrid strokeDasharray="3 3" />
+          <CartesianGrid strokeDasharray="3 3" stroke="#e4edef" />
           <XAxis
             dataKey="elapsedTime"
             tickFormatter={(ms) => `${(ms / 1000).toFixed(1)}s`}
             label={{ value: "Time (s)", position: "insideBottomRight", offset: -5 }}
+            tick={{ fill: "#6a8292", fontSize: 11 }}
+            axisLine={{ stroke: "#dce7eb" }}
+            tickLine={{ stroke: "#dce7eb" }}
           />
-          <YAxis domain={yAxisDomain} />
+          <YAxis domain={yAxisDomain} tick={{ fill: "#6a8292", fontSize: 11 }} axisLine={false} tickLine={false} />
           <Tooltip
             formatter={(value, name) => [typeof value === 'number' ? value.toFixed(4) : value, name]}
             labelFormatter={(ms) => `Elapsed: ${(ms / 1000).toFixed(2)} s`}
@@ -743,230 +746,169 @@ const SensorPage = () => {
     };
   });
 
+  const statusBannerClass = isRecording
+    ? "status-banner status-banner--recording"
+    : (connectionStatus.includes("Connected") || connectionStatus.includes("Ready") || connectionStatus.includes("Verified"))
+      ? "status-banner status-banner--ready"
+      : "status-banner";
+
   return (
-    <div style={{ display: "flex", height: "100vh", fontFamily: 'Arial, sans-serif' }}>
-      {/* Left Panel */}
-      <div style={{ width: "30%", padding: "20px", borderRight: "1px solid #ccc", overflowY: "auto", backgroundColor: "#f8f9fa" }}>
-        <h1 style={{ color: "#333", marginBottom: "20px" }}>Spirometer + Sensor Data</h1>
+    <main className="sensor-page">
+      <aside className="sensor-sidebar">
+        <header className="dashboard-intro">
+          <p className="eyebrow">Live acquisition</p>
+          <h1>Breathing motion monitor</h1>
+          <p>Pair the respiratory sensor stream with a spirometer and capture one synchronized session.</p>
+        </header>
 
-        {/* Connection Status */}
-        <div style={{ marginBottom: "20px", padding: "10px", borderRadius: "5px", 
-                     backgroundColor: connectionStatus.includes("Connected") || connectionStatus.includes("Recording") ? 
-                     (connectionStatus.includes("Recording") ? "#fff3cd" : "#d4edda") : "#f8d7da",
-                     color: connectionStatus.includes("Connected") || connectionStatus.includes("Recording") ? 
-                     (connectionStatus.includes("Recording") ? "#856404" : "#155724") : "#721c24" }}>
-          <strong>Status:</strong> {connectionStatus}
-          {isRecording && <div style={{color: "#ff6b00", fontWeight: "bold"}}>● RECORDING</div>}
-          {syncStartTime && <div><strong>Sync Time:</strong> {new Date(syncStartTime).toLocaleTimeString()}</div>}
-        </div>
+        <section className={statusBannerClass} aria-label={`Connection status: ${connectionStatus}`}>
+          <div className="status-heading">
+            <span className="status-dot" aria-hidden="true" />
+            <span>{isRecording ? "Recording in progress" : connectionStatus}</span>
+          </div>
+          <div className="status-meta">
+            <span>{isRecording ? "Live capture active" : "System status"}</span>
+            <span>{syncStartTime ? new Date(syncStartTime).toLocaleTimeString() : "Not synchronized"}</span>
+          </div>
+        </section>
 
-        {/* Recording Controls */}
-        <div style={{ marginBottom: "20px", display: "flex", gap: "10px" }}>
-          <button
-            onClick={startRecording}
-            disabled={isRecording || !syncStartTime || !spirometerVerified || !sensorStreamReady}
-            style={{ 
-              flex: 1, 
-              padding: "12px", 
-              backgroundColor: isRecording ? "#6c757d" : "#28a745", 
-              color: "#fff", 
-              border: "none", 
-              borderRadius: "5px", 
-              cursor: isRecording ? "not-allowed" : "pointer" 
-            }}
-          >
-            ⏺️ Start Recording
-          </button>
-          <button
-            onClick={stopRecording}
-            disabled={!isRecording}
-            style={{ 
-              flex: 1, 
-              padding: "12px", 
-              backgroundColor: !isRecording ? "#6c757d" : "#dc3545", 
-              color: "#fff", 
-              border: "none", 
-              borderRadius: "5px", 
-              cursor: !isRecording ? "not-allowed" : "pointer" 
-            }}
-          >
-            ⏹️ Stop Recording
-          </button>
-        </div>
+        <section className="control-card">
+          <h2 className="control-card-title">Recording</h2>
+          <div className="action-row">
+            <button type="button" className="btn btn--primary" onClick={startRecording} disabled={isRecording || !syncStartTime || !spirometerVerified || !sensorStreamReady}>
+              <span aria-hidden="true">●</span> Start
+            </button>
+            <button type="button" className="btn btn--danger" onClick={stopRecording} disabled={!isRecording}>
+              <span aria-hidden="true">■</span> Stop
+            </button>
+          </div>
+        </section>
 
-        {/* Serial Connection Buttons */}
-        <div style={{ marginBottom: "20px" }}>
+        <section className="control-card">
+          <h2 className="control-card-title">Spirometer</h2>
           {!serialPort ? (
-            <button
-              onClick={connectSerial}
-              disabled={isRecording}
-              style={{ 
-                width: "100%", 
-                padding: "12px", 
-                backgroundColor: isRecording ? "#6c757d" : "#17a2b8", 
-                color: "#fff", 
-                border: "none", 
-                borderRadius: "5px", 
-                cursor: isRecording ? "not-allowed" : "pointer" 
-              }}
-            >
-              🔌 Connect to Spirometer (Serial)
+            <button type="button" className="btn btn--info btn--block" onClick={connectSerial} disabled={isRecording}>
+              <span aria-hidden="true">⌁</span> Connect serial device
             </button>
           ) : (
-            <button
-              onClick={disconnectSerial}
-              disabled={isRecording}
-              style={{ 
-                width: "100%", 
-                padding: "12px", 
-                backgroundColor: isRecording ? "#6c757d" : "#dc3545", 
-                color: "#fff", 
-                border: "none", 
-                borderRadius: "5px", 
-                cursor: isRecording ? "not-allowed" : "pointer" 
-              }}
-            >
-              🔌 Disconnect Spirometer
+            <button type="button" className="btn btn--danger btn--block" onClick={disconnectSerial} disabled={isRecording}>
+              Disconnect spirometer
             </button>
           )}
-        </div>
+        </section>
 
-        {/* Device Selection */}
-        <div style={{ marginBottom: "20px" }}>
-          <label>
-            <strong>Select Sensor Device:</strong>
-            <select
-              value={selectedDevice || ""}
-              onChange={(e) => setSelectedDevice(e.target.value)}
-              style={{ width: "100%", marginTop: "10px", padding: "8px", borderRadius: "4px", border: "1px solid #ccc" }}
-            >
+        <section className="control-card device-select">
+          <h2 className="control-card-title">Sensor device</h2>
+          <label htmlFor="sensor-device-select">
+            Select live source
+            <select id="sensor-device-select" className="select-control" value={selectedDevice || ""} onChange={(e) => setSelectedDevice(e.target.value)}>
               <option value="">-- Select a device --</option>
               {availableDevices.map(deviceId => (
                 <option key={deviceId} value={deviceId}>{deviceId}</option>
               ))}
             </select>
           </label>
-        </div>
+        </section>
 
-        {/* Statistics */}
-        <div style={{ marginBottom: "20px", padding: "10px", backgroundColor: "#e9ecef", borderRadius: "5px" }}>
-          <strong>Detected Devices:</strong> {availableDevices.length}
-          <br />
-          <strong>Sensor Stream:</strong> {sensorStreamReady ? "✅ Verified" : "⚠︎ Waiting"}
-          <br />
-          <strong>Spirometer Stream:</strong> {spirometerVerified ? "✅ Verified" : "⚠︎ Waiting"}
-          <br />
-          <strong>Spirometer Readings:</strong> {spirometerData.length}
-          <br />
-          <strong>Sensor Data Points:</strong>
-          {Object.entries(allData).reduce((sum, [_, data]) => sum + data.length, 0)}
-          <br />
-          <strong>Recording Duration:</strong> {isRecording ? "Active" : "Inactive"}
-          <br />
-          <strong>Total Elapsed Time:</strong> {spirometerData.length > 0 ? (spirometerData[spirometerData.length - 1]?.elapsedTime / 1000).toFixed(1) + "s" : "0s"}
-        </div>
+        <section className="control-card">
+          <h2 className="control-card-title">Session overview</h2>
+          <div className="metrics-grid">
+            <div className="metric-card"><strong>{availableDevices.length}</strong><span>Detected devices</span></div>
+            <div className="metric-card"><strong>{spirometerData.length}</strong><span>Spirometer readings</span></div>
+            <div className="metric-card"><strong>{Object.entries(allData).reduce((sum, [_, data]) => sum + data.length, 0)}</strong><span>Sensor data points</span></div>
+            <div className="metric-card"><strong>{spirometerData.length > 0 ? `${(spirometerData[spirometerData.length - 1]?.elapsedTime / 1000).toFixed(1)}s` : "0s"}</strong><span>Elapsed time</span></div>
+            <div className="metric-card"><strong>{sensorStreamReady ? "Ready" : "Waiting"}</strong><span>Sensor stream</span></div>
+            <div className="metric-card"><strong>{spirometerVerified ? "Ready" : "Waiting"}</strong><span>Spirometer stream</span></div>
+          </div>
+        </section>
 
-        {/* Spirometer Data */}
         {latestSpirometer && (
-          <>
-            <h3 style={{ color: "#495057", borderBottom: "2px solid #dc3545", paddingBottom: "5px" }}>
-              Spirometer Data
-            </h3>
-            <div style={{ marginBottom: "15px", padding: "10px", backgroundColor: "white", borderRadius: "5px", border: "1px solid #dee2e6" }}>
-              <p><strong>Value:</strong> {latestSpirometer.value.toFixed(4)}</p>
-              <p><strong>Elapsed Time:</strong> {(latestSpirometer.elapsedTime / 1000).toFixed(2)}s</p>
-              <p><strong>Absolute Time:</strong> {new Date(latestSpirometer.timestamp).toLocaleTimeString()}</p>
+          <section className="control-card">
+            <h2 className="control-card-title">Latest spirometer</h2>
+            <div className="reading-list">
+              <div className="reading-row"><span>Value</span><strong>{latestSpirometer.value.toFixed(4)}</strong></div>
+              <div className="reading-row"><span>Elapsed</span><strong>{(latestSpirometer.elapsedTime / 1000).toFixed(2)}s</strong></div>
+              <div className="reading-row"><span>Captured</span><strong>{new Date(latestSpirometer.timestamp).toLocaleTimeString()}</strong></div>
             </div>
-          </>
+          </section>
         )}
 
-        {/* Sensor Data */}
         {latest && (
-          <>
-            <h3 style={{ color: "#495057", borderBottom: "2px solid #007bff", paddingBottom: "5px" }}>
-              Sensor Data
-            </h3>
-            <div style={{ padding: "10px", backgroundColor: "white", borderRadius: "5px", border: "1px solid #dee2e6", marginBottom: "10px" }}>
-              <p><strong>Device:</strong> {selectedDevice}</p>
-              <p><strong>Elapsed Time:</strong> {(latest.elapsedTime / 1000).toFixed(2)}s</p>
-              <p><strong>Absolute Time:</strong> {new Date(latest.timestamp).toLocaleTimeString()}</p>
-              <p><strong>Sensor Values This Minute:</strong> {selectedDevice ? (sensorThisMinuteCount[selectedDevice] || 0) : 0}</p>
-              <p><strong>Sensor Values (Last Minute):</strong> {selectedDevice ? (sensorLastMinuteCount[selectedDevice] || 0) : 0}</p>
+          <section className="control-card">
+            <h2 className="control-card-title">Latest sensor</h2>
+            <div className="reading-list">
+              <div className="reading-row"><span>Device</span><strong>{selectedDevice}</strong></div>
+              <div className="reading-row"><span>Elapsed</span><strong>{(latest.elapsedTime / 1000).toFixed(2)}s</strong></div>
+              <div className="reading-row"><span>This minute</span><strong>{selectedDevice ? (sensorThisMinuteCount[selectedDevice] || 0) : 0}</strong></div>
+              <div className="reading-row"><span>Last minute</span><strong>{selectedDevice ? (sensorLastMinuteCount[selectedDevice] || 0) : 0}</strong></div>
             </div>
-          </>
+          </section>
         )}
 
-        {/* Action Buttons */}
-        <div style={{ marginTop: "20px" }}>
-          <button
-            onClick={() => downloadCombinedValuesCSV(allData, spirometerData)}
-            disabled={Object.values(allData).flat().length === 0 && spirometerData.length === 0}
-            style={{ width: "100%", marginBottom: "10px", padding: "12px", backgroundColor: "#28a745", 
-                     color: "#fff", border: "none", borderRadius: "5px", cursor: "pointer" }}
-          >
-            📥 Download Combined Data (CSV)
-          </button>
+        <section className="control-card">
+          <h2 className="control-card-title">Export data</h2>
+          <div className="download-stack">
+            <button type="button" className="btn btn--primary btn--block" onClick={() => downloadCombinedValuesCSV(allData, spirometerData)} disabled={Object.values(allData).flat().length === 0 && spirometerData.length === 0}>
+              Download combined CSV
+            </button>
+            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(allData[selectedDevice] || [])} disabled={!selectedDevice || !allData[selectedDevice] || allData[selectedDevice].length === 0}>
+              Download sensor CSV
+            </button>
+            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(spirometerData)} disabled={spirometerData.length === 0}>
+              Download spirometer CSV
+            </button>
+          </div>
+        </section>
+      </aside>
 
-          <button
-            onClick={() => downloadCSV(allData[selectedDevice] || [])}
-            disabled={!selectedDevice || !allData[selectedDevice] || allData[selectedDevice].length === 0}
-            style={{ width: "100%", marginBottom: "10px", padding: "12px", backgroundColor: "#007bff", 
-                     color: "#fff", border: "none", borderRadius: "5px", cursor: "pointer" }}
-          >
-            📊 Download Sensor Data (CSV)
-          </button>
-
-          <button
-            onClick={() => downloadCSV(spirometerData)}
-            disabled={spirometerData.length === 0}
-            style={{ width: "100%", padding: "12px", backgroundColor: "#dc3545", 
-                     color: "#fff", border: "none", borderRadius: "5px", cursor: "pointer" }}
-          >
-            💨 Download Spirometer Data (CSV)
-          </button>
-        </div>
-      </div>
-
-      {/* Right Panel - Charts */}
-      <div style={{ width: "70%", padding: "20px", overflowY: "auto", backgroundColor: "white" }}>
-        {/* Spirometer Chart */}
+      <section className="sensor-main" aria-label="Live charts">
         {currentSpirometerData.length > 0 && (
-          <>
-            <h2 style={{ color: "#333", marginBottom: "20px" }}>Spirometer Data</h2>
-            <Chart data={currentSpirometerData} keys={["value"]} title="Spirometer Values" yAxisDomain={['auto', 'auto']} />
-          </>
+          <section className="chart-section">
+            <header className="chart-section-header">
+              <h2>Spirometer signal</h2>
+              <span>{currentSpirometerData.length} visible readings</span>
+            </header>
+            <Chart data={currentSpirometerData} keys={["value"]} title="Spirometer values" yAxisDomain={['auto', 'auto']} />
+          </section>
         )}
 
-        {/* Combined Spirometer + Sensor Chart */}
         {combinedChartData.length > 0 && currentSpirometerData.length > 0 && (
-          <>
-            <h2 style={{ color: "#333", marginBottom: "20px", marginTop: "40px" }}>Combined Data - {selectedDevice}</h2>
-            <Chart data={combinedChartData} keys={["spirometerValue"]} title="Spirometer Values with Sensor Data" yAxisDomain={['auto', 'auto']} />
-          </>
+          <section className="chart-section">
+            <header className="chart-section-header">
+              <h2>Synchronized signal</h2>
+              <span>{selectedDevice}</span>
+            </header>
+            <Chart data={combinedChartData} keys={["spirometerValue"]} title="Spirometer values aligned to sensor time" yAxisDomain={['auto', 'auto']} />
+          </section>
         )}
 
-        {/* Sensor Charts */}
         {currentData.length > 0 && (
-          <>
-            <h2 style={{ color: "#333", marginBottom: "20px", marginTop: "40px" }}>Sensor Data - {selectedDevice}</h2>
+          <section className="chart-section">
+            <header className="chart-section-header">
+              <h2>Motion sensor channels</h2>
+              <span>{selectedDevice}</span>
+            </header>
             <Chart data={currentData} keys={["accelX", "accelY", "accelZ"]} title="Acceleration (m/s²)" yAxisDomain={['auto', 'auto']} />
             <Chart data={currentData} keys={["gyroX", "gyroY", "gyroZ"]} title="Gyroscope (rad/s)" yAxisDomain={['auto', 'auto']} />
             <Chart data={currentData} keys={["magX", "magY", "magZ"]} title="Magnetometer (μT)" yAxisDomain={['auto', 'auto']} />
-          </>
+          </section>
         )}
 
         {currentSpirometerData.length === 0 && currentData.length === 0 && (
-          <div style={{ textAlign: "center", padding: "40px", color: "#6c757d" }}>
-            <h3>No data available</h3>
-            <p>
-              {!selectedDevice ? "⏳ Waiting for sensor data..." : 
-               isRecording ? "Recording in progress..." : 
-               "No sensor or spirometer data received yet"}
-            </p>
+          <div className="empty-state">
+            <div>
+              <div className="empty-state-icon" aria-hidden="true">⌁</div>
+              <h3>Waiting for live data</h3>
+              <p>
+                {!selectedDevice ? "Connect a sensor stream and spirometer to populate the live charts." :
+                 isRecording ? "Recording is active. Incoming data will appear here." :
+                 "The selected device has not sent sensor or spirometer data yet."}
+              </p>
+            </div>
           </div>
         )}
-      </div>
-    </div>
+      </section>
+    </main>
   );
 };
 
