@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.20)
+project(breathtrack_protocol LANGUAGES C CXX)
+
+add_library(breathtrack_can STATIC src/breathtrack_can.c)
+target_include_directories(breathtrack_can PUBLIC include)
+target_compile_features(breathtrack_can PUBLIC c_std_11)
+
+function(bt_enable_strict_warnings target_name)
+  if(MSVC)
+    target_compile_options(${target_name} PRIVATE /W4 /WX)
+  else()
+    target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  endif()
+endfunction()
+
+bt_enable_strict_warnings(breathtrack_can)
+
+option(BT_CAN_BUILD_TESTS "Build protocol host tests" ON)
+if(BT_CAN_BUILD_TESTS)
+  enable_testing()
+  add_executable(breathtrack_can_tests protocol_tests/test_protocol.c)
+  target_link_libraries(breathtrack_can_tests PRIVATE breathtrack_can)
+  target_compile_features(breathtrack_can_tests PRIVATE c_std_11)
+  bt_enable_strict_warnings(breathtrack_can_tests)
+  add_test(NAME breathtrack_can_tests COMMAND breathtrack_can_tests)
+
+  add_executable(breathtrack_can_cpp_tests protocol_tests/test_cpp.cpp)
+  target_link_libraries(breathtrack_can_cpp_tests PRIVATE breathtrack_can)
+  target_compile_features(breathtrack_can_cpp_tests PRIVATE cxx_std_17)
+  bt_enable_strict_warnings(breathtrack_can_cpp_tests)
+  add_test(NAME breathtrack_can_cpp_tests COMMAND breathtrack_can_cpp_tests)
+endif()

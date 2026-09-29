@@ -120,6 +120,33 @@ Required evidence: breakout manufacturer/model, schematic or datasheet, mating
 connector pinout, interface-strap state, oscillator population and final
 wire-to-wire harness drawing.
 
+### H2A — Rev A omits the BNO HINT timing reference
+
+Severity: measurement-timing architecture blocker
+
+The three hub connectors expose only power, ground and two-wire UART. None
+routes the BNO08X `H_INT_N`/HINT signal to the STM32. CEVA's official
+[Sensor Hub Transport Protocol](https://www.ceva-ip.com/wp-content/uploads/Sensor-Hub-Transport-Protocol.pdf)
+states that accurate message timestamping over UART requires a separate HINT
+signal. The BNO08X timebase-reference and report-delay fields are defined
+relative to that transport reference; RX/TX alone provides no equivalent exact
+host timestamp.
+
+Consequences for Rev A:
+
+- CAN can align the four hub clocks, but cannot remove unknown BNO-to-UART
+  transport latency.
+- UART delimiter/receive-complete time may be used only as an estimated sample
+  time and must be marked as such in recorded status.
+- The sub-2-ms inter-hub CAN clock target must not be reported as sub-2-ms
+  inter-sensor measurement alignment.
+- A guaranteed measurement-time target requires a measured latency bound or a
+  hardware ECO routing one HINT input per sensor to capture-capable STM32 GPIOs.
+
+Before writing the sensor scheduler, verify the exact module exposes HINT and
+measure two-wire UART latency/jitter with batching disabled. Keep the timing
+quality flag degraded until that evidence exists.
+
 ### H3 — ESP32 CAN pads are known; exact populated-module pins are not final
 
 Severity: main-firmware bring-up blocker
