@@ -1,0 +1,12 @@
+{
+  "name": "BreathTrackProtocol",
+  "version": "1.0.0",
+  "description": "Portable BreathTrack Classical-CAN v1 codec",
+  "keywords": ["can", "protocol", "breathtrack"],
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src"
+  }
+}

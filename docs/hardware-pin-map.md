@@ -266,6 +266,15 @@ to provide the correct interface straps and an external clock/crystal; the hub
 connector cannot configure those signals. See the official
 [BNO08X datasheet](https://www.ceva-ip.com/wp-content/uploads/BNO080_085-Datasheet.pdf).
 
+The connector also has no BNO `H_INT_N`/HINT signal. CEVA specifies that a
+separate HINT signal is required to use accurate SHTP message timestamping over
+UART; RX/TX-only operation is supported, but lacks the transport time reference.
+Rev A firmware must therefore mark BNO measurement timestamps as estimated and
+must not infer sub-2-ms measurement alignment from CAN synchronization alone.
+See the official
+[Sensor Hub Transport Protocol](https://www.ceva-ip.com/wp-content/uploads/Sensor-Hub-Transport-Protocol.pdf),
+section 4.0.
+
 ### Logical connector names versus physical silkscreen
 
 Status: Confirmed from PCB coordinates; verify once on the manufactured board

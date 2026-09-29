@@ -1,0 +1,12 @@
+**/.pio/
+**/.vscode/.browse.c_cpp.db*
+**/.vscode/ipch/
+shared/protocol/protocol_tests/.build/
+**/__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+!.env.*.example
+**/secrets.h
+**/secrets.ini

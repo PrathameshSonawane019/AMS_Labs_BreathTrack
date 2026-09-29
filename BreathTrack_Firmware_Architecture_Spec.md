@@ -134,7 +134,9 @@ J2 pin 4 = CANL
 - Main CAN transceiver is powered by `ESP_3V3`.
 - Main contains a permanent 120 Ω CAN termination resistor.
 - ESP32 CAN/TWAI TX and RX GPIO numbers are **CONFIRM FROM SCHEMATIC**.
-- Any transceiver standby/enable pin and its active polarity are **CONFIRM FROM SCHEMATIC**.
+- Main uses a TCAN332G transceiver with no standby, enable, silent or shutdown
+  control pin. It operates normally whenever powered; firmware must not invent
+  a transceiver-enable GPIO.
 - Exact OLED interface GPIOs must be taken from the existing working program and checked against the exact DevKit. Do not reassign them merely to simplify the CAN code.
 
 ### 4.2 Sensor hub
@@ -149,7 +151,10 @@ J2 pin 4 = CANL
 - Cable housing: `GHR-05V-S`; contacts: `SSHL-002T-P0.2`.
 - JP1 enables the hub's 120 Ω CAN termination.
 - J1 programming footprint: `Tag-Connect_TC2030-IDC-NL_2x03_P1.27mm_Vertical`.
-- Status LED D3 is wired GPIO → R5 → LED anode, LED cathode → GND. It is therefore active HIGH. Exact STM32 GPIO is **CONFIRM FROM SCHEMATIC**.
+- Status LED D3 is PB5 and is wired GPIO → R5 → LED anode, LED cathode → GND. It is therefore active HIGH.
+- Hub ID inputs are PC6 (bit 0) and PC7 (bit 1), each with an external 10 kΩ
+  pulldown. Open = 0 and closed = 1; firmware latches both once at boot as
+  defined in section 13.
 
 Confirmed STM32 peripheral mapping:
 
@@ -170,17 +175,20 @@ J5 = BNO2 / firmware port 1
 J6 = BNO3 / firmware port 2
 ```
 
-The exact J4/J5/J6 pins 1–5 and the exact BNO reset GPIOs are **CONFIRM FROM SCHEMATIC**. The intended five electrical functions are:
+The confirmed J4/J5/J6 pin order is:
 
-```text
-+3.3 V
-GND
-STM32 TX → BNO085 SCL/RX
-STM32 RX ← BNO085 SDA/TX
-BNO085 RESET
-```
+| Pin | J4 / BNO1 | J5 / BNO2 | J6 / BNO3 |
+|---:|---|---|---|
+| 1 | +3V3_HUB | +3V3_HUB | +3V3_HUB |
+| 2 | GND | GND | GND |
+| 3 | STM32 TX / BNO cable RX | STM32 TX / BNO cable RX | STM32 TX / BNO cable RX |
+| 4 | STM32 RX / BNO cable TX | STM32 RX / BNO cable TX | STM32 RX / BNO cable TX |
+| 5 | +3V3_HUB | +3V3_HUB | +3V3_HUB |
 
-Do not derive physical pin numbers from this function list. Use the KiCad nets.
+RevA has no per-sensor reset, power-control, or HINT conductor. Pin 5 is
+permanently 3.3 V and must be proven safe against the exact BNO module pinout
+before connecting a harness. Recovery is limited to SHTP/SH-2 software
+reinitialization or power-cycling the whole hub.
 
 ### 4.3 Programming interface
 
@@ -253,9 +261,11 @@ With the complete system powered off, resistance between CANH and CANL should be
 - CAN transmission at 1 Mbps Classical CAN.
 - CAN control/configuration reception.
 - Hub health, sensor health, errors and recovery.
-- Independent per-sensor reset/reinitialization.
+- Independent per-sensor parser and SH-2/software reinitialization; RevA cannot
+  independently hardware-reset or power-cycle a port.
 - Watchdog servicing only when critical tasks are healthy.
-- Persistent hub configuration, including unique node ID.
+- Boot-latched PC6/PC7 hub identity; other persistent configuration only when
+  separately defined and CRC-protected.
 
 ### 6.2 ESP32 main firmware owns
 
@@ -331,7 +341,7 @@ The CAN receiver/aggregator should produce this structure. The web, display, rec
 - BNO085 interface-selection pin P1 is pulled to the hardware state selected for full UART operation.
 - STM32 TX connects to BNO085 SCL/RX.
 - STM32 RX connects from BNO085 SDA/TX.
-- Each port includes reset as the fifth signal.
+- Connector pin 5 is permanent +3.3 V, not reset. No HINT signal is routed.
 
 ### 8.2 Do not use a single-instance library unchanged
 
@@ -343,8 +353,6 @@ Use one instance per port:
 typedef struct {
     UART_HandleTypeDef *uart;
     DMA_HandleTypeDef  *rx_dma;
-    GPIO_TypeDef       *reset_port;
-    uint16_t            reset_pin;
 
     uint8_t             rx_dma_buffer[1024];
     uint8_t             frame_buffer[512];
@@ -355,7 +363,7 @@ typedef struct {
     uint32_t            last_packet_us;
     uint32_t            packet_count;
     uint32_t            parse_error_count;
-    uint32_t            reset_count;
+    uint32_t            reinit_count;
     uint8_t             online;
     uint8_t             accuracy;
 } BnoPortContext;
@@ -373,16 +381,14 @@ Do not allocate memory dynamically after startup.
 
 ### 8.4 Initialization sequence per sensor
 
-1. Assert reset.
-2. Clear only that sensor's parser and counters required for initialization.
-3. Release reset.
-4. Wait for boot/advertisement with a bounded timeout.
-5. Complete SHTP/SH-2 initialization.
-6. Enable accelerometer report at 10,000 µs.
-7. Enable calibrated gyroscope report at 10,000 µs.
-8. Enable calibrated magnetic-field report at 20,000 µs.
-9. Record report-enable acknowledgement/status.
-10. Mark sensor online only after valid reports arrive.
+1. Clear only that sensor's parser and counters required for initialization.
+2. After hub power-up, wait for boot/advertisement with a bounded timeout.
+3. Complete SHTP/SH-2 initialization.
+4. Enable accelerometer report at 10,000 µs.
+5. Enable calibrated gyroscope report at 10,000 µs.
+6. Enable calibrated magnetic-field report at 20,000 µs.
+7. Record report-enable acknowledgement/status.
+8. Mark sensor online only after valid reports arrive.
 
 Initialize sensors sequentially during the first bring-up to simplify debugging and reduce simultaneous startup traffic. Parallel initialization can be considered later.
 
@@ -390,11 +396,16 @@ Initialize sensors sequentially during the first bring-up to simplify debugging 
 
 - No valid packet for 200 ms: mark stale and raise a health flag.
 - Attempt a per-port soft reconfiguration once.
-- If still stale, reset only that BNO085 port.
+- If still stale and transport communication remains possible, attempt the
+  documented SH-2/SHTP software reset and rebuild only that port's parser state.
 - Retry with bounded backoff, for example 100 ms, 500 ms and 2 s.
 - Keep the other two sensors and CAN operational.
 - Every recovery attempt and result must increment counters and be reported to the ESP32.
-- Never hide a reset by restarting the sample counter without generating an event.
+- If software recovery fails, keep that port offline; RevA cannot independently
+  hardware-reset or power-cycle it. Do not reset the whole hub automatically for
+  one failed sensor.
+- Never hide a reinitialization by restarting the acquisition counter; report
+  the event and preserve the hub-wide session timeline.
 
 ---
 
@@ -449,143 +460,18 @@ CAN itself already contains frame CRC, acknowledgement, arbitration and error ha
 
 ---
 
-## 11. Proposed CAN application protocol v1
+## 11. CAN application protocol v1 — superseded section
 
-This is the firmware contract for the first implementation. Use standard 11-bit identifiers because they reduce overhead and make arbitration predictable.
+This section is superseded **in full** by the normative
+[`docs/can-protocol.md`](docs/can-protocol.md). Every identifier, payload,
+flag, state transition, timestamp rule, counter rule, and validation rule must be
+taken from that document and the matching tested shared codec.
 
-### 11.1 Version and byte order
-
-```text
-Protocol version: 1
-Multi-byte byte order: little-endian
-Hub IDs: 0..3
-Port IDs: 0..2
-Global sensor ID: hub_id × 3 + port_id  → 0..11
-```
-
-Lower CAN identifiers have higher arbitration priority. System sync and commands therefore use lower identifiers than sensor data.
-
-### 11.2 Identifier map
-
-| CAN ID | Direction | Meaning |
-|---:|---|---|
-| `0x020` | Main → all hubs | Time synchronization beacon |
-| `0x021` | Main → all hubs | Start recording/session |
-| `0x022` | Main → all hubs | Stop recording/session |
-| `0x023` | Main → all hubs | Request status/identity |
-| `0x030 + hub_id` | Main → one hub | Configuration command |
-| `0x040 + hub_id` | Hub → main | Heartbeat/health |
-| `0x050 + hub_id` | Hub → main | Time anchor |
-| `0x060 + hub_id` | Hub → main | Fault/recovery event |
-| `0x070 + hub_id` | Hub → main | Command acknowledgement |
-| `0x100 + hub_id×0x20 + port_id×0x08 + type` | Hub → main | Sensor data |
-
-Sensor data `type` values:
-
-```text
-0 = accelerometer
-1 = calibrated gyroscope
-2 = calibrated magnetometer
-3 = rotation-vector/quaternion A (reserved)
-4 = rotation-vector/quaternion B (reserved)
-5 = per-sensor status/accuracy (reserved)
-6 = raw/debug data (disabled in release)
-7 = reserved
-```
-
-Maximum v1 sensor ID is:
-
-```text
-0x100 + (3 × 0x20) + (2 × 0x08) + 7 = 0x177
-```
-
-### 11.3 Vector sensor payload
-
-Used by accelerometer, gyroscope and magnetometer frames:
-
-| Bytes | Field |
-|---|---|
-| 0–1 | X, signed int16 |
-| 2–3 | Y, signed int16 |
-| 4–5 | Z, signed int16 |
-| 6–7 | Sample counter, uint16 |
-
-Scaling:
-
-```text
-Accelerometer: 1 count = 1 mg
-Gyroscope:     1 count = 0.01 degree/second
-Magnetometer:  1 count = 0.1 microtesla
-```
-
-Saturate explicitly if a converted value exceeds int16 range. Set a saturation flag in the next health/status report. Do not wrap.
-
-Accelerometer and gyroscope reports generated for the same 10 ms acquisition slot must carry the same sample counter. A 50 Hz magnetometer report should use the corresponding 100 Hz slot counter.
-
-### 11.4 Main time-sync payload — ID `0x020`
-
-| Bytes | Field |
-|---|---|
-| 0–3 | Session monotonic time in milliseconds, uint32 |
-| 4–5 | Sync sequence, uint16 |
-| 6 | Protocol version |
-| 7 | Flags |
-
-Send every 100 ms while the network is running. Hubs must estimate time offset smoothly and must not make backward timestamp jumps.
-
-### 11.5 Hub time-anchor payload — ID `0x050 + hub_id`
-
-| Bytes | Field |
-|---|---|
-| 0–1 | Current sample counter, uint16 |
-| 2–5 | Hub local monotonic time in microseconds, uint32 |
-| 6 | Last received sync sequence low byte |
-| 7 | Synchronization state/quality flags |
-
-Send every 100 ms. The ESP32 uses anchors to map 16-bit sample counters to session time and to quantify hub clock drift.
-
-### 11.6 Heartbeat payload — ID `0x040 + hub_id`
-
-| Byte | Field |
-|---:|---|
-| 0 | Firmware major version |
-| 1 | Firmware minor version |
-| 2 | Hub ID |
-| 3 | Sensor-online mask, bits 0..2 |
-| 4 | Packed accuracy/health summary |
-| 5 | UART/parser error counter low byte |
-| 6 | CAN/drop counter low byte |
-| 7 | Flags: synced, recording, bus-off history, watchdog-reset history, configuration-valid |
-
-Send once per second and immediately after boot or major state change.
-
-### 11.7 Start-session payload — ID `0x021`
-
-| Bytes | Field |
-|---|---|
-| 0–3 | Session ID, uint32 |
-| 4–5 | Start sequence, uint16 |
-| 6 | Requested data-profile ID |
-| 7 | Flags |
-
-Every hub resets session-specific counters only after accepting this command, then returns an acknowledgement. Do not erase lifetime diagnostic counters.
-
-### 11.8 Stop-session payload — ID `0x022`
-
-Use the same session ID in bytes 0–3. Hubs acknowledge and stop normal sensor streaming only after queued frames are handled according to the defined shutdown policy.
-
-### 11.9 Fault/event payload — ID `0x060 + hub_id`
-
-| Byte | Field |
-|---:|---|
-| 0 | Event code |
-| 1 | Port ID, or `0xFF` for hub-level event |
-| 2–3 | Related sample counter |
-| 4–5 | Event-specific counter/value |
-| 6 | Severity |
-| 7 | Flags |
-
-At minimum define events for sensor timeout, sensor reset, sensor recovered, UART framing/parser error threshold, CAN bus-off, CAN recovered, configuration invalid and watchdog-reset history.
+The protocol tables that appeared in earlier revisions of this section are
+historical design notes. They are incomplete and are forbidden as implementation
+or test inputs. The normative document does not merely add to or refine those
+tables; it replaces them. If the architecture narrative and the normative
+protocol disagree, firmware work must stop until the documents and codec agree.
 
 ---
 
@@ -616,27 +502,37 @@ Before enabling quaternions or additional reports, measure real bus utilization 
 
 ## 13. Hub identity and commissioning
 
-The four hub PCBs are electrically identical and no confirmed hardware address switch exists. They must not all transmit with the same node ID.
+RevA has a confirmed two-bit hardware ID switch. The STM32 reads PC6 as bit 0
+and PC7 as bit 1. Both nets have external 10 kΩ pulldowns, so an open switch is
+0 and a closed switch is 1:
 
-### Prototype phase
+```text
+hub_id = (PC6 ? 1 : 0) | (PC7 ? 2 : 0)
 
-Use one common firmware source with a small persistent configuration record stored in a reserved flash page:
-
-```c
-typedef struct {
-    uint32_t magic;
-    uint16_t version;
-    uint8_t  hub_id;          // 0..3
-    uint8_t  physical_belt_id;
-    uint32_t crc32;
-} HubPersistentConfig;
+PC7 PC6   Hub ID
+ 0   0       0
+ 0   1       1
+ 1   0       2
+ 1   1       3
 ```
 
-Initially provision `hub_id` 0, 1, 2 and 3 during SWD flashing and physically label each hub. Do not maintain four divergent source trees. A build-time ID may be used only for the very first CAN test; replace it with persistent configuration before full-system tests.
+Firmware configures PC6 and PC7 as inputs with no internal pull, samples them
+after the 3.3 V rail and GPIO input path are stable, and latches the resulting
+ID once during boot. All CAN identifiers for that boot epoch use the latched
+value. Runtime switch changes must never change the active CAN ID; apply a
+switch change by resetting or power-cycling the hub.
 
-### Later commissioning improvement
+The firmware may retain a live diagnostic read of PC6/PC7. If it differs from
+the boot-latched value, keep using the latched ID, clear heartbeat
+`configuration valid`, and issue one invalid-configuration event. The ESP32 must
+also reject a network with duplicate hub IDs. Set the four physical hubs to IDs
+0, 1, 2, and 3 and label them; use one common firmware image, not four source
+trees or four build-time IDs.
 
-Add a controlled CAN commissioning mode using the STM32 96-bit unique ID, multi-frame discovery and an explicit `ASSIGN_ID` command. Store the assigned ID with CRC. Prevent ID reassignment during normal recording mode.
+Persistent flash and UID-based assignment are not part of RevA protocol v1 hub
+identity. They may be designed later for hardware without the switch, but must
+not override the boot-latched RevA pins or be introduced as an undocumented v1
+configuration command.
 
 ---
 
@@ -644,13 +540,34 @@ Add a controlled CAN commissioning mode using the STM32 96-bit unique ID, multi-
 
 ### 14.1 Clock model
 
-- The ESP32 owns session time.
-- Each hub timestamps sensor reports using its local monotonic microsecond timer.
-- The ESP32 sends a sync beacon every 100 ms.
-- Each hub records the local receive time of the beacon and maintains an offset/drift estimate.
-- Hub timestamps must be monotonic; never step backwards.
-- Each hub sends a time anchor every 100 ms.
-- The ESP32 reconstructs every sample's session timestamp using hub ID, sample counter and surrounding anchors.
+The complete and normative clock, activation-sync, acquisition-slot, anchor, and
+BNO timestamp rules are in
+[`docs/can-protocol.md`](docs/can-protocol.md), especially sections 4.1, 4.7,
+and 5. This section is only the system-level summary:
+
+- The ESP32 owns session time and sends a sync beacon every 100 ms.
+- Start acknowledgements arm the hubs. Slot 0 begins only on the common flagged
+  activation sync sent after all required hubs ACK.
+- Each hub atomically timestamps sync reception and disciplines a 100 Hz local
+  slot scheduler without moving already assigned timestamps backward.
+- Every later sync corresponds to exactly ten acquisition slots. Anchors report
+  that sync's expected slot and the scheduler timestamp of that exact slot edge,
+  not an arbitrary current counter/time snapshot.
+- `synced` is false when absolute hub-slot phase error exceeds 2 ms. This is a
+  CAN/main-to-hub clock-alignment statement, not a BNO measurement-time claim.
+- Sensor reports are mapped to the nearest slot from their BNO measurement
+  timestamp, never from loop, dequeue, CAN-arrival, or browser time.
+
+RevA BNO085 links expose UART RX/TX but no separate HINT conductor. CEVA's SHTP
+specification requires HINT for accurate message timestamping over UART.
+Consequently RevA BNO per-sample times are transport-arrival estimates unless an
+undocumented signal path is discovered and validated. Firmware must set
+`TIMING_ESTIMATED` and heartbeat `timing degraded`; CAN synchronization alone
+cannot justify a sub-2 ms inter-sensor measurement-time claim. The UART arrival
+reference and its measured error bounds must be specified before implementing
+the sensor phase. A separate HINT conductor is the recommended hardware ECO for
+a guaranteed measurement-time target; see the CEVA references in the normative
+protocol document.
 
 ### 14.2 Recording session
 
@@ -743,8 +660,16 @@ BOOT
 → INIT_SENSOR_2
 → INIT_SENSOR_3
 → IDLE_READY
+→ ARMED
 → RECORDING
+→ DRAINING
+→ IDLE_READY
 ```
+
+Start `OK` enters `ARMED`; only the common flagged activation sync enters
+`RECORDING`. Stop policy 0 enters `DRAINING` and returns `OK` only after queued
+sensor frames are handled. Stop while merely armed returns directly to
+`IDLE_READY`, as specified by the normative CAN protocol.
 
 Parallel substates handle:
 
@@ -763,10 +688,16 @@ BOOT
 → DISCOVER_HUBS
 → VERIFY_12_SENSORS
 → READY
+→ ARMING_HUBS/WAIT_START_ACKS
+→ SEND_ACTIVATION_SYNC
 → RECORDING
-→ STOPPING/FLUSHING
+→ STOPPING/WAIT_DRAIN_ACKS
 → READY
 ```
+
+The main controller sends the activation sync only after every required hub has
+ACKed Start `OK`. It does not declare recording stopped until the required Stop
+ACKs confirm each hub's drain is complete.
 
 Any hub reboot during recording must create an explicit event and visible degraded state. The ESP32 must not silently treat a restarted sample counter as continuous data.
 
@@ -851,7 +782,7 @@ Deliver `docs/hardware-pin-map.md` containing:
 - Every ESP32 CAN/OLED/LED/button pin.
 - STM32 LED/reset/UART/FDCAN/SWD pins.
 - J1, J2, J3, J4, J5 and J6 pin orders.
-- Transceiver standby/enable wiring.
+- Transceiver type and the confirmed absence or presence of mode-control wiring.
 - Clock sources used by UART, timer and FDCAN.
 - Links to exact schematic sheet/reference for each value.
 
@@ -877,7 +808,7 @@ No hardware-dependent firmware should be considered safe until this file is comp
 
 - Three independent parser instances.
 - Simultaneous DMA operation.
-- Independent reset/recovery.
+- Independent parser/SH-2 software recovery; no RevA per-port hardware reset.
 - At least a 30-minute one-hub stress test.
 
 ### Phase 4 — STM32 CAN transport
@@ -899,7 +830,7 @@ No hardware-dependent firmware should be considered safe until this file is comp
 
 ### Phase 6 — four hubs and 12 sensors
 
-- Provision hub IDs 0–3.
+- Set and verify the PC6/PC7 boot ID switches for hub IDs 0–3.
 - Verify approximately 60 Ω network termination when powered off.
 - Discover exactly four unique hubs.
 - Map global sensor IDs 0–11.
@@ -953,7 +884,11 @@ No hardware-dependent firmware should be considered safe until this file is comp
 
 - Timestamps are monotonic for every sensor.
 - Hub clock offset and drift are recorded.
-- Initial engineering target: inter-hub reconstructed timestamp error below 2 ms after synchronization, to be measured rather than assumed.
+- Initial engineering target: inter-hub **slot-edge** reconstruction error below
+  2 ms after synchronization, to be measured rather than assumed.
+- RevA BNO measurement timestamps remain explicitly estimated because HINT is
+  absent. Do not report the slot-edge result as inter-sensor measurement-time
+  accuracy; record the timing-degraded flags and measured UART-arrival error.
 - Spirometer alignment uses session timestamps plus a common marker or signal correlation, not browser time.
 
 ### Endurance
@@ -965,24 +900,28 @@ No hardware-dependent firmware should be considered safe until this file is comp
 
 ---
 
-## 22. Items that must be verified from the latest files
+## 22. Remaining hardware/toolchain inputs
 
-These are intentionally not guessed:
+The RevA study has confirmed PB5 LED, PC6/PC7 ID, J1 SWD, J4/J5/J6 nets,
+absence of BNO reset/HINT, absence of a transceiver mode pin, and the three UART
+and FDCAN MCU pins. The remaining values must not be guessed:
 
-1. ESP32 TWAI TX GPIO.
-2. ESP32 TWAI RX GPIO.
-3. Main CAN-transceiver standby/enable wiring, if used.
-4. Exact OLED interface pins for the installed ESP32 DevKit.
-5. STM32 status LED GPIO.
-6. J4/J5/J6 physical pin 1–5 net order.
-7. The three BNO085 reset GPIOs.
-8. TC2030 J1 net-to-pad mapping.
-9. Actual STM32 clock tree and FDCAN/UART bit-timing values.
-10. Whether a debug UART is exposed and, if so, its pins.
-11. Exact persistent-flash page available for hub configuration.
-12. Whether the current ESP32 program uses Arduino, PlatformIO/Arduino or ESP-IDF.
+1. Exact installed ESP32 DevKit model/orientation and continuity confirmation of
+   the provisional GPIO25 TWAI TX / GPIO26 TWAI RX mapping.
+2. Exact OLED module and interface pins used by the installed DevKit/program.
+3. Exact BNO085 breakout/module and harness mapping, including proof that its
+   pin connected to permanent +3.3 V is safe and that UART straps/clock are
+   correct.
+4. Physical Sensor 1/2/3 labeling resolution for the apparent J4/J6 silkscreen
+   reversal.
+5. Measured UART transport-arrival reference, latency, and jitter bounds for
+   timing-estimated samples; RevA has no HINT.
+6. Final STM32 clock tree and calculated UART/FDCAN/timer bit timing.
+7. Exact persistent-flash page only if a future non-identity configuration
+   record requires it.
 
-Codex must output these values in a table with their evidence source before completing the hardware drivers.
+Codex must record these values with their evidence source before completing the
+affected hardware drivers or claiming measurement-time accuracy.
 
 ---
 
