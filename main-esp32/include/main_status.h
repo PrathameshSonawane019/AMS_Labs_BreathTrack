@@ -13,7 +13,9 @@ typedef enum : uint8_t {
     BT_MAIN_TWAI_START_FAILED = 4,
     BT_MAIN_TASK_CREATE_FAILED = 5,
     BT_MAIN_TWAI_RECOVERING = 6,
-    BT_MAIN_TWAI_RECOVERY_FAILED = 7
+    BT_MAIN_TWAI_RECOVERY_FAILED = 7,
+    BT_MAIN_CODEC_FAILED = 8,
+    BT_MAIN_RX_QUEUE_CREATE_FAILED = 9
 } bt_main_state_t;
 
 typedef struct {
@@ -32,6 +34,17 @@ typedef struct {
     volatile uint32_t bus_off_events;
     volatile uint32_t bus_recovered_events;
     volatile uint32_t last_can_id;
+    volatile uint32_t tx_total;
+    volatile uint32_t tx_errors;
+    volatile uint32_t rx_app_queue_full;
+    volatile uint32_t samples_emitted;
+    volatile uint32_t events_received;
+    volatile uint32_t last_session_id;
+    volatile uint16_t last_sample_counter;
+    volatile uint8_t last_sample_sensor;
+    volatile uint8_t controller_state;
+    volatile uint8_t hubs_online_mask;
+    volatile uint8_t sensors_online;
 } bt_main_status_t;
 
 extern volatile bt_main_status_t g_bt_main_status;

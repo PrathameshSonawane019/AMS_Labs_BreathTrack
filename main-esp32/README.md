@@ -1,17 +1,39 @@
 # BreathTrack ESP32 main controller
 
-This clean Phase-1 target replaces the legacy direct-I2C/BNO055 prototype. It
-currently provides:
+This PlatformIO/Arduino target implements the protocol-side ESP32 controller for
+the Rev A distributed BreathTrack system. It replaces direct BNO/I2C polling
+with four STM32 hubs and the normative Classical CAN v1 contract.
 
-- the shared CAN v1 codec and a boot-time golden-vector self-test;
-- a guarded 1 Mbit/s TWAI receive path;
-- fast frame-format and known-identifier checks outside the web and recording
-  paths;
-- bus-off/error-passive/queue-full alert accounting and bus-off recovery; and
-- debugger-visible counters in `g_bt_main_status`.
+## Implemented controller behavior
 
-It intentionally contains no Wi-Fi credentials and does not yet start the web,
-display, session, or recording layers.
+- boot-time shared-codec golden-vector self-test;
+- guarded 1 Mbit/s Classical CAN/TWAI transport;
+- bounded 256-frame application receive queue;
+- standard-ID, non-RTR, DLC-8 validation before portable decoding;
+- bus-off, error-passive, RX-overflow, and recovery accounting;
+- periodic 100 ms time-sync beacons;
+- active discovery of four hubs and twelve required sensors;
+- heartbeat and per-sensor health registry;
+- Start/ACK/common-activation-sync session state machine;
+- Stop/drain/ACK session state machine;
+- exact-command retries with bounded timeouts;
+- all-hub partial-start cancellation, including the case where every Start ACK
+  was lost after hubs may already have armed;
+- NVS-reserved command-sequence blocks for safe ESP32 restart ordering;
+- time-anchor structure, counter, epoch, rollover, and residual validation;
+- hub-boot epoch invalidation during a session;
+- per-hub/per-port/per-type duplicate, ordering, and gap diagnostics;
+- bounded four-slot sensor aggregation;
+- 100 Hz accel/gyro application samples with optional same-slot 50 Hz mag;
+- session timestamps reconstructed from the common activation slot;
+- application validity flags for timing estimate, synchronization, gaps,
+  saturation, online state, and measurement presence;
+- thread-safe latest-sample snapshots for future web/display/recording tasks;
+- serial `status`, `start`, `start degraded`, `stop`, and `help` commands.
+
+The CAN receive task only normalizes frames and queues them. Protocol decoding,
+sample aggregation, Serial output, and future network/display work remain
+outside the high-priority receive path.
 
 ## Mandatory pin verification
 
@@ -25,23 +47,73 @@ With all power removed, verify continuity from:
 1. J4 pad 8 / TP3 to the populated module's GPIO25; and
 2. J4 pad 9 / TP4 to the populated module's GPIO26.
 
-After both are proven, change the build flag to
-`BT_TWAI_PINS_VERIFIED=1`. Do not guess: driving a misidentified pin can contend
-with another circuit.
+Also verify common ground, a powered 3.3 V TCAN332, and approximately 60 ohms
+between CANH and CANL with the system unpowered and exactly two terminations.
 
-## Build
+## Builds
 
-From this directory:
+From the repository root:
 
 ```powershell
-pio run
+pio run -d main-esp32 -e esp32dev_phase1
+pio run -d main-esp32 -e esp32dev_phase1_verified_compile
 ```
 
-The current phase is safe to build without hardware. Do not upload until the
-DevKit identity, pin continuity, 60-ohm two-end termination, common ground, and
-3.3 V transceiver supply have been checked.
+The default environment is electrically safe and compiles all controller logic
+while leaving TWAI disabled. The second environment compile-checks the complete
+TWAI path. Its pre-upload guard deliberately rejects uploads; after physical
+verification, add a separately reviewed hardware environment instead of
+removing that protection casually.
 
-The `esp32dev_phase1_verified_compile` environment exists only to compile-check
-the guarded TWAI code. A pre-upload guard rejects attempts to upload that target.
-After physical verification, promote the proven pins into a separately reviewed
-hardware environment rather than removing this guard.
+Run the portable controller tests with:
+
+```powershell
+powershell -ExecutionPolicy Bypass `
+  -File main-esp32/controller_tests/run_tests.ps1 -Configuration Release
+```
+
+## Serial operation
+
+At 115200 baud:
+
+- `status` prints state, hub/sensor availability, session, gaps, samples, and
+  transport errors;
+- `start` requires all four hubs and all twelve sensors;
+- `start degraded` still requires four hubs but explicitly allows missing
+  sensors;
+- `stop` requests drain-before-ACK from all required hubs; and
+- `help` prints the command list.
+
+The main state progression is:
+
+```text
+DISCOVERING -> READY -> ARMING -> RECORDING -> STOPPING -> READY
+```
+
+Failed or timed-out Start attempts enter `CANCELING_START` and broadcast Stop
+to every required hub. The controller waits until each hub confirms that it
+stopped or was already idle. An unrecoverable Stop/cancel error enters `FAULT`
+rather than silently claiming that recording ended.
+
+## Application data boundary
+
+`bt_sensor_sample_t` is the stable handoff to future display, web, and recording
+tasks. Each emitted record contains hub/port/global identity, a session slot,
+monotonic session timestamp, accel/gyro, optional same-slot magnetometer, sensor
+accuracy, and explicit validity flags. `bt_sample_store_snapshot()` provides a
+thread-safe latest value for each of the twelve sensors.
+
+## Deliberately not enabled yet
+
+- No GPIO25/GPIO26 access in the default build until continuity is measured.
+- No embedded Wi-Fi SSID or password.
+- No WebSocket upload until a credential provisioning method and a versioned
+  timestamp-preserving backend packet are agreed.
+- No OLED access until the installed module and its exact pins are verified.
+- No physical flash/upload was performed by this implementation.
+
+The old 37-byte WebSocket packet contains only channel plus nine floats and uses
+server-arrival time. Reusing it as the authoritative recording format would
+discard the new session timestamp, slot counter, validity, accuracy, gap, and
+recovery information. It may later be retained only as a decimated legacy
+visualization stream; recording needs a versioned binary format.

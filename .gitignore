@@ -1,7 +1,7 @@
 **/.pio/
 **/.vscode/.browse.c_cpp.db*
 **/.vscode/ipch/
-shared/protocol/protocol_tests/.build/
+**/.build/
 **/__pycache__/
 *.py[cod]
 .env
