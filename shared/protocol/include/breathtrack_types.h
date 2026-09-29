@@ -13,6 +13,16 @@ typedef enum {
     BT_SENSOR_MAGNETOMETER = 2
 } bt_sensor_kind_t;
 
+/* Application-layer validity flags. These are not CAN wire-format bits. */
+#define BT_SAMPLE_VALID_ACCELEROMETER 0x00000001UL
+#define BT_SAMPLE_VALID_GYROSCOPE 0x00000002UL
+#define BT_SAMPLE_VALID_MAGNETOMETER 0x00000004UL
+#define BT_SAMPLE_TIMING_ESTIMATED 0x00000008UL
+#define BT_SAMPLE_HUB_SYNCED 0x00000010UL
+#define BT_SAMPLE_SENSOR_ONLINE 0x00000020UL
+#define BT_SAMPLE_SATURATED 0x00000040UL
+#define BT_SAMPLE_GAP_BEFORE 0x00000080UL
+
 /*
  * Aggregate application-level sample produced by the ESP32 CAN aggregator.
  * This is deliberately not an on-wire CAN payload.  The aggregator combines
