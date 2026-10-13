@@ -1,0 +1,38 @@
+# BreathTrack
+
+BreathTrack is a distributed breathing-motion acquisition system with one
+ESP32 main controller, four STM32G0 sensor hubs, twelve BNO085 sensors, and a
+shared 1 Mbit/s Classical CAN network.
+
+## Firmware status
+
+- The shared CAN protocol and tested codec are in `shared/protocol`.
+- The ESP32 controller firmware is in `main-esp32`.
+- The three-sensor STM32 hub firmware is in `hub-stm32g0`.
+- The portable four-hub end-to-end test is in `integration_tests`.
+- Hardware evidence, protocol details, and the bench checklist are in `docs`.
+
+The firmware is buildable and host-tested, but the produced hardware still
+requires the explicit commissioning gates in
+`docs/evening-bring-up-checklist.md`. In particular, ESP32 CAN pins and BNO085
+mounting transforms are not considered verified merely because builds pass.
+
+## Validate everything without flashing
+
+From the repository root:
+
+```powershell
+& .\scripts\validate-firmware.ps1
+```
+
+This runs the protocol, ESP32, STM32, and complete simulated-system test suites,
+then builds the STM32 image plus safe, compile-check, and guarded ESP32 images.
+
+## Create a firmware bundle
+
+```powershell
+& .\scripts\package-firmware.ps1
+```
+
+The generated, ignored `artifacts/firmware` bundle includes binaries, ELF files,
+SHA-256 hashes, hardware warnings, and the documents needed at the bench.

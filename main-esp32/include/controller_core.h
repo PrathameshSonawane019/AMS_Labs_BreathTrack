@@ -38,7 +38,8 @@ typedef enum {
     BT_CONTROLLER_E_HUBS_MISSING,
     BT_CONTROLLER_E_SENSORS_MISSING,
     BT_CONTROLLER_E_PROTOCOL,
-    BT_CONTROLLER_E_TRANSPORT
+    BT_CONTROLLER_E_TRANSPORT,
+    BT_CONTROLLER_E_CONFIGURATION
 } bt_controller_result_t;
 
 typedef bool (*bt_controller_tx_callback_t)(const bt_can_frame_t *frame, void *context);
@@ -143,6 +144,7 @@ typedef struct {
     uint8_t required_hub_mask;
     uint8_t seen_hub_mask;
     uint8_t online_hub_mask;
+    uint8_t configuration_valid_hub_mask;
     uint8_t epoch_valid_hub_mask;
     uint8_t sensors_online;
     bool session_degraded;

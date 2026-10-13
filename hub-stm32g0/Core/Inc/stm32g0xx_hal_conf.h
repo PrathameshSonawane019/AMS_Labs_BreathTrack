@@ -5,13 +5,16 @@
 extern "C" {
 #endif
 
-/* Phase 1 deliberately enables only the HAL modules used by the smoke test. */
 #define HAL_MODULE_ENABLED
 #define HAL_CORTEX_MODULE_ENABLED
+#define HAL_DMA_MODULE_ENABLED
+#define HAL_FDCAN_MODULE_ENABLED
 #define HAL_FLASH_MODULE_ENABLED
 #define HAL_GPIO_MODULE_ENABLED
 #define HAL_PWR_MODULE_ENABLED
 #define HAL_RCC_MODULE_ENABLED
+#define HAL_TIM_MODULE_ENABLED
+#define HAL_UART_MODULE_ENABLED
 
 #ifndef HSE_VALUE
 #define HSE_VALUE 16000000U
@@ -58,10 +61,15 @@ extern "C" {
 #define USE_HAL_CRYP_SUSPEND_RESUME 1U
 
 #include "stm32g0xx_hal_rcc.h"
+#include "stm32g0xx_hal_rcc_ex.h"
 #include "stm32g0xx_hal_gpio.h"
 #include "stm32g0xx_hal_cortex.h"
+#include "stm32g0xx_hal_dma.h"
+#include "stm32g0xx_hal_fdcan.h"
 #include "stm32g0xx_hal_flash.h"
 #include "stm32g0xx_hal_pwr.h"
+#include "stm32g0xx_hal_tim.h"
+#include "stm32g0xx_hal_uart.h"
 
 #ifdef USE_FULL_ASSERT
 void assert_failed(uint8_t *file, uint32_t line);

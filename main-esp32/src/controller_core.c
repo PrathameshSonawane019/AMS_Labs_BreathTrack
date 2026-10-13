@@ -108,6 +108,7 @@ static void bt_refresh_presence(bt_main_controller_t *controller, uint32_t now_m
 {
     uint8_t seen_mask = 0U;
     uint8_t online_mask = 0U;
+    uint8_t configuration_valid_mask = 0U;
     uint8_t sensors_online = 0U;
     uint8_t hub_id;
 
@@ -122,6 +123,9 @@ static void bt_refresh_presence(bt_main_controller_t *controller, uint32_t now_m
             ((uint32_t)(now_ms - hub->last_heartbeat_ms) <=
              BT_CONTROLLER_HEARTBEAT_TIMEOUT_MS)) {
             online_mask |= bit;
+            if ((hub->heartbeat_flags & BT_CAN_HEARTBEAT_CONFIG_VALID) != 0U) {
+                configuration_valid_mask |= bit;
+            }
             if ((controller->required_hub_mask & bit) != 0U) {
                 sensors_online = (uint8_t)(
                     sensors_online +
@@ -132,14 +136,18 @@ static void bt_refresh_presence(bt_main_controller_t *controller, uint32_t now_m
 
     controller->seen_hub_mask = seen_mask;
     controller->online_hub_mask = online_mask;
+    controller->configuration_valid_hub_mask = configuration_valid_mask;
     controller->sensors_online = sensors_online;
 
     if ((controller->state == BT_CONTROLLER_DISCOVERING) ||
         (controller->state == BT_CONTROLLER_READY)) {
         const bool all_hubs =
             (online_mask & controller->required_hub_mask) == controller->required_hub_mask;
+        const bool all_configurations_valid =
+            (configuration_valid_mask & controller->required_hub_mask) ==
+            controller->required_hub_mask;
         const bool all_sensors = sensors_online == bt_expected_sensor_count(controller);
-        controller->state = (all_hubs && all_sensors)
+        controller->state = (all_hubs && all_configurations_valid && all_sensors)
                                 ? BT_CONTROLLER_READY
                                 : BT_CONTROLLER_DISCOVERING;
     } else if ((online_mask & controller->required_hub_mask) !=
@@ -1022,6 +1030,7 @@ bool bt_controller_can_start(const bt_main_controller_t *controller,
 {
     bool state_ok;
     bool hubs_ok;
+    bool configuration_ok;
 
     if (controller == NULL) {
         return false;
@@ -1030,7 +1039,10 @@ bool bt_controller_can_start(const bt_main_controller_t *controller,
                (controller->state == BT_CONTROLLER_DISCOVERING);
     hubs_ok = (controller->online_hub_mask & controller->required_hub_mask) ==
               controller->required_hub_mask;
-    if (!state_ok || !hubs_ok) {
+    configuration_ok =
+        (controller->configuration_valid_hub_mask &
+         controller->required_hub_mask) == controller->required_hub_mask;
+    if (!state_ok || !hubs_ok || !configuration_ok) {
         return false;
     }
     return allow_degraded ||
@@ -1056,6 +1068,10 @@ bt_controller_result_t bt_controller_start_session(bt_main_controller_t *control
     if ((controller->online_hub_mask & controller->required_hub_mask) !=
         controller->required_hub_mask) {
         return BT_CONTROLLER_E_HUBS_MISSING;
+    }
+    if ((controller->configuration_valid_hub_mask &
+         controller->required_hub_mask) != controller->required_hub_mask) {
+        return BT_CONTROLLER_E_CONFIGURATION;
     }
     if (!allow_degraded &&
         (controller->sensors_online != bt_expected_sensor_count(controller))) {
