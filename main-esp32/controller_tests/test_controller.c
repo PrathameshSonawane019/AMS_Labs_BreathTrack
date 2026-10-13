@@ -88,6 +88,25 @@ static void ingest_heartbeat(bt_main_controller_t *controller,
     CHECK(bt_controller_ingest(controller, &frame, now_ms) == BT_CONTROLLER_OK);
 }
 
+static void ingest_invalid_configuration_heartbeat(
+    bt_main_controller_t *controller,
+    uint8_t hub_id,
+    uint8_t online_mask,
+    uint32_t now_ms)
+{
+    bt_can_heartbeat_t heartbeat = {0};
+    bt_can_frame_t frame = {0};
+
+    heartbeat.firmware_major = 1U;
+    heartbeat.firmware_minor = 0U;
+    heartbeat.online_mask = online_mask;
+    CHECK(bt_can_pack_accuracy(3U, 3U, 3U,
+                               &heartbeat.packed_accuracy) == BT_CAN_OK);
+    heartbeat.flags = BT_CAN_HEARTBEAT_SYNCED;
+    CHECK(bt_can_pack_heartbeat(hub_id, &heartbeat, &frame) == BT_CAN_OK);
+    CHECK(bt_controller_ingest(controller, &frame, now_ms) == BT_CONTROLLER_OK);
+}
+
 static void make_all_ready(bt_main_controller_t *controller, uint32_t now_ms)
 {
     uint8_t hub_id;
@@ -409,6 +428,30 @@ static void test_degraded_start_policy(void)
     CHECK(controller.session_degraded);
 }
 
+static void test_invalid_configuration_blocks_start(void)
+{
+    bt_main_controller_t controller;
+    test_sink_t sink;
+    uint8_t hub_id;
+
+    init_fixture(&controller, &sink);
+    for (hub_id = 0U; hub_id < BT_CAN_HUB_COUNT; ++hub_id) {
+        if (hub_id == 2U) {
+            ingest_invalid_configuration_heartbeat(&controller, hub_id,
+                                                   0x07U, 1U);
+        } else {
+            ingest_heartbeat(&controller, hub_id, 0x07U, 1U);
+        }
+    }
+    CHECK(controller.online_hub_mask == BT_CONTROLLER_ALL_HUBS_MASK);
+    CHECK(controller.configuration_valid_hub_mask == 0x0BU);
+    CHECK(controller.state == BT_CONTROLLER_DISCOVERING);
+    CHECK(!bt_controller_can_start(&controller, false));
+    CHECK(!bt_controller_can_start(&controller, true));
+    CHECK(bt_controller_start_session(&controller, 124U, true, 10U) ==
+          BT_CONTROLLER_E_CONFIGURATION);
+}
+
 static void test_gap_and_boot_epoch(void)
 {
     bt_main_controller_t controller;
@@ -535,6 +578,7 @@ int main(void)
     test_transport_failure_is_rate_limited();
     test_status_ack_tracking();
     test_degraded_start_policy();
+    test_invalid_configuration_blocks_start();
     test_gap_and_boot_epoch();
     test_sync_timeline_and_heartbeat_timeout();
     test_counter_rollover();

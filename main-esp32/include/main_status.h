@@ -44,6 +44,7 @@ typedef struct {
     volatile uint8_t last_sample_sensor;
     volatile uint8_t controller_state;
     volatile uint8_t hubs_online_mask;
+    volatile uint8_t hubs_configuration_valid_mask;
     volatile uint8_t sensors_online;
 } bt_main_status_t;
 

@@ -116,6 +116,8 @@ static const char *controller_result_name(bt_controller_result_t result)
             return "PROTOCOL";
         case BT_CONTROLLER_E_TRANSPORT:
             return "TRANSPORT";
+        case BT_CONTROLLER_E_CONFIGURATION:
+            return "CONFIGURATION";
         default:
             return "UNKNOWN";
     }
@@ -125,6 +127,8 @@ static void update_debug_status(void)
 {
     g_bt_main_status.controller_state = static_cast<uint8_t>(s_controller.state);
     g_bt_main_status.hubs_online_mask = s_controller.online_hub_mask;
+    g_bt_main_status.hubs_configuration_valid_mask =
+        s_controller.configuration_valid_hub_mask;
     g_bt_main_status.sensors_online = s_controller.sensors_online;
     g_bt_main_status.last_session_id = s_controller.session_id;
 }
@@ -134,11 +138,12 @@ static void print_status(void)
     const bt_controller_diagnostics_t &diagnostics = s_controller.diagnostics;
 
     Serial.printf(
-        "CTRL state=%s hubs=0x%02X/0x%02X sensors=%u/12 session=%lu degraded=%u "
+        "CTRL state=%s hubs=0x%02X/0x%02X cfg=0x%02X sensors=%u/12 session=%lu degraded=%u "
         "rx=%lu samples=%lu invalid=%lu gaps=%lu txfail=%lu busoff=%lu\n",
         bt_controller_state_name(s_controller.state),
         s_controller.online_hub_mask,
         s_controller.required_hub_mask,
+        s_controller.configuration_valid_hub_mask,
         s_controller.sensors_online,
         static_cast<unsigned long>(s_controller.session_id),
         s_controller.session_degraded ? 1U : 0U,

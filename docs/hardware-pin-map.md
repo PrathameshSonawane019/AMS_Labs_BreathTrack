@@ -384,21 +384,27 @@ Power the hub from its 5 V connector during programming. J1 pin 1 is the
 programmer's target-voltage reference, not a 5 V power input. No SWO or dedicated
 debug UART is exposed.
 
-### Hub clock
+### Hub clock and implemented timing
 
-Status: hardware confirmed; firmware clock tree unresolved
+Status: hardware and firmware configuration confirmed; bench measurement pending
 
 - Y1 is marked 16 MHz.
 - PF0/PF1 are the HSE input/output.
 - C8 and C10 are 12 pF load capacitors.
 - R1 is a 0 ohm series link in the crystal-output path.
 - The exact crystal MPN/load capacitance is absent.
-- PLL, system clock, USART kernel clock, FDCAN kernel clock and timing divisors
-  remain firmware decisions.
+- Firmware configures the 16 MHz HSE through PLL M=2, N=12, R=2 for a 48 MHz
+  system/APB clock. A 48 MHz HSI/PLL fallback is available for diagnosis but
+  clears the protocol configuration-valid indication.
+- USART1/2/3 run at 3 Mbit/s, 8-N-1 from the 48 MHz peripheral clock.
+- FDCAN1 runs Classical CAN at 1 Mbit/s with nominal prescaler 3, TSEG1 13,
+  TSEG2 2, and SJW 2 from its 48 MHz kernel clock.
+- TIM2 provides the 1 MHz local timebase used for CAN sync capture and sensor
+  slot assignment.
 
-The final configuration must be calculated and measured for fixed 3 Mbit/s
-UART-SHTP and 1 Mbit/s Classical CAN. Do not copy timing constants from another
-clock tree.
+These values build successfully and are derived consistently from the selected
+clock tree. Their actual bit periods and oscillator behavior still must be
+measured on produced hardware before qualification.
 
 ## Firmware constants safe to use now
 
@@ -411,6 +417,10 @@ The following hub constants are supported by active Rev A net data:
 - LED: PB5, active HIGH
 - Hub ID: PC6 bit 0, PC7 bit 1, active HIGH with external pulldowns
 - HSE value: 16 MHz
+- System/peripheral clock: 48 MHz using HSE PLL M=2, N=12, R=2
+- UART rate: 3 Mbit/s, 8-N-1
+- FDCAN rate: 1 Mbit/s, prescaler 3, TSEG1 13, TSEG2 2, SJW 2
+- TIM2 local timer: 1 MHz
 - SWD: PA13/PA14, with NRST exposed
 - TCAN332 mode GPIO: none
 
@@ -420,5 +430,4 @@ The following hub constants are supported by active Rev A net data:
 - OLED, ESP32 LED and ESP32 button pins
 - Any BNO reset GPIO: Rev A has none
 - Physical sensor-number mapping until the silkscreen reversal is resolved
-- UART/FDCAN prescalers and timing segments until the clock tree is chosen
 - BNO085 interface configuration until the exact breakout and harness are known

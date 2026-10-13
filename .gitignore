@@ -2,6 +2,7 @@
 **/.vscode/.browse.c_cpp.db*
 **/.vscode/ipch/
 **/.build/
+artifacts/
 **/__pycache__/
 *.py[cod]
 .env

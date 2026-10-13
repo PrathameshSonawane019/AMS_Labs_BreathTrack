@@ -18,6 +18,9 @@ extern "C" {
 #define BT_HUB_ID0_PIN GPIO_PIN_6
 #define BT_HUB_ID1_PIN GPIO_PIN_7
 
+/* Change only after the produced module/harness mounting axes are measured. */
+#define BT_HUB_MOUNTING_TRANSFORMS_VERIFIED 0U
+
 #define BT_HUB_LED_NORMAL_TOGGLE_MS 500U
 #define BT_HUB_LED_FAULT_TOGGLE_MS 100U
 

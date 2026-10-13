@@ -13,6 +13,8 @@ with four STM32 hubs and the normative Classical CAN v1 contract.
 - bus-off, error-passive, RX-overflow, and recovery accounting;
 - periodic 100 ms time-sync beacons;
 - active discovery of four hubs and twelve required sensors;
+- a hard start interlock requiring every selected hub to report valid hardware
+  configuration (degraded mode does not bypass this);
 - heartbeat and per-sensor health registry;
 - Start/ACK/common-activation-sync session state machine;
 - Stop/drain/ACK session state machine;
@@ -37,6 +39,9 @@ outside the high-priority receive path.
 
 ## Mandatory pin verification
 
+The complete repository sync, bench sequence, and result-recording procedure is
+in [`docs/home-test-handoff.md`](../docs/home-test-handoff.md).
+
 CAD evidence maps carrier J4 pad 8 `CAN_TX` to GPIO25 and pad 9 `CAN_RX` to
 GPIO26, but the exact populated ESP32 DevKit has not been physically identified.
 The default build therefore sets `BT_TWAI_PINS_VERIFIED=0` and never configures
@@ -57,13 +62,15 @@ From the repository root:
 ```powershell
 pio run -d main-esp32 -e esp32dev_phase1
 pio run -d main-esp32 -e esp32dev_phase1_verified_compile
+pio run -d main-esp32 -e esp32dev_rev_a_hardware
 ```
 
 The default environment is electrically safe and compiles all controller logic
 while leaving TWAI disabled. The second environment compile-checks the complete
 TWAI path. Its pre-upload guard deliberately rejects uploads; after physical
-verification, add a separately reviewed hardware environment instead of
-removing that protection casually.
+verification, use `esp32dev_rev_a_hardware`. That environment still blocks
+upload unless the one-shot `BT_HARDWARE_VERIFIED=GPIO25_GPIO26_CONFIRMED`
+confirmation described in the evening bring-up checklist is present.
 
 Run the portable controller tests with:
 
