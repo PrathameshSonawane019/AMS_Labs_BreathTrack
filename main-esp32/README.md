@@ -39,6 +39,9 @@ outside the high-priority receive path.
 
 ## Mandatory pin verification
 
+The complete repository sync, bench sequence, and result-recording procedure is
+in [`docs/home-test-handoff.md`](../docs/home-test-handoff.md).
+
 CAD evidence maps carrier J4 pad 8 `CAN_TX` to GPIO25 and pad 9 `CAN_RX` to
 GPIO26, but the exact populated ESP32 DevKit has not been physically identified.
 The default build therefore sets `BT_TWAI_PINS_VERIFIED=0` and never configures

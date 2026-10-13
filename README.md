@@ -11,6 +11,7 @@ shared 1 Mbit/s Classical CAN network.
 - The three-sensor STM32 hub firmware is in `hub-stm32g0`.
 - The portable four-hub end-to-end test is in `integration_tests`.
 - Hardware evidence, protocol details, and the bench checklist are in `docs`.
+- Start on another computer with `docs/home-test-handoff.md`.
 
 The firmware is buildable and host-tested, but the produced hardware still
 requires the explicit commissioning gates in
@@ -36,3 +37,12 @@ then builds the STM32 image plus safe, compile-check, and guarded ESP32 images.
 
 The generated, ignored `artifacts/firmware` bundle includes binaries, ELF files,
 SHA-256 hashes, hardware warnings, and the documents needed at the bench.
+
+## Next milestone
+
+The next task is physical Rev A commissioning, not additional blind firmware
+changes. Follow `docs/home-test-handoff.md`, then
+`docs/evening-bring-up-checklist.md`: reproduce the builds, verify the unpowered
+wiring and termination, bring up one hub and one sensor, commission mounting
+transforms, expand to all four hubs, and record the results under
+`docs/test-results/`.

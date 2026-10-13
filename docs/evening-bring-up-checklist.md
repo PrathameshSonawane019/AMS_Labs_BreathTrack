@@ -5,6 +5,10 @@ complete hub, and finally the four-hub system. Stop at the first unexpected
 electrical, clock, UART, or CAN result. Passing a software build is not evidence
 that a physical pin, harness, or mounting transform is correct.
 
+On a different computer, first follow
+[`home-test-handoff.md`](home-test-handoff.md) to synchronize the exact Git
+branch and reproduce the software validation.
+
 ## 1. Prepare the software before touching hardware
 
 From the repository root:
@@ -166,3 +170,5 @@ Record at minimum: commit, firmware hashes, board serial/label, hub switch IDs,
 sensor-to-port mapping, measured transforms, termination resistance, supply
 voltages, report rates, gaps, parser/UART errors, CAN drops, bus-off events,
 resets, anchor residuals, start/stop result, test duration, and operator.
+Use [`test-results/bring-up-template.md`](test-results/bring-up-template.md) and
+commit the completed dated result to the repository.

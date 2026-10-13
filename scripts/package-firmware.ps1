@@ -30,9 +30,10 @@ $HubDirectory = Join-Path $PackageDirectory 'stm32-hub'
 $EspSafeDirectory = Join-Path $PackageDirectory 'esp32-safe-can-disabled'
 $EspHardwareDirectory = Join-Path $PackageDirectory 'esp32-rev-a-hardware-candidate'
 $DocumentationDirectory = Join-Path $PackageDirectory 'docs'
+$TestResultsDocumentationDirectory = Join-Path $DocumentationDirectory 'test-results'
 
 @($HubDirectory, $EspSafeDirectory, $EspHardwareDirectory,
-  $DocumentationDirectory) | ForEach-Object {
+  $DocumentationDirectory, $TestResultsDocumentationDirectory) | ForEach-Object {
     New-Item -ItemType Directory -Path $_ -Force | Out-Null
 }
 
@@ -61,7 +62,10 @@ foreach ($FileName in @('bootloader.bin', 'partitions.bin', 'firmware.bin', 'fir
 
 Copy-RequiredArtifact (Join-Path $RepositoryRoot 'docs\can-protocol.md') $DocumentationDirectory
 Copy-RequiredArtifact (Join-Path $RepositoryRoot 'docs\evening-bring-up-checklist.md') $DocumentationDirectory
+Copy-RequiredArtifact (Join-Path $RepositoryRoot 'docs\home-test-handoff.md') $DocumentationDirectory
 Copy-RequiredArtifact (Join-Path $RepositoryRoot 'docs\hardware-pin-map.md') $DocumentationDirectory
+Copy-RequiredArtifact (Join-Path $RepositoryRoot 'docs\test-results\README.md') $TestResultsDocumentationDirectory
+Copy-RequiredArtifact (Join-Path $RepositoryRoot 'docs\test-results\bring-up-template.md') $TestResultsDocumentationDirectory
 
 $WarningPath = Join-Path $EspHardwareDirectory 'READ-BEFORE-FLASHING.txt'
 @'

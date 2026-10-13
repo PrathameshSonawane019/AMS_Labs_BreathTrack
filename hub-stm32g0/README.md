@@ -90,6 +90,10 @@ HINT on a future board revision is the recommended correction.
 
 ## Hardware validation gates
 
+For a complete cross-computer test handoff and evidence template, start with
+[`docs/home-test-handoff.md`](../docs/home-test-handoff.md) and then follow the
+steps below.
+
 The checked-in per-port transforms are identity placeholders and
 `BT_HUB_MOUNTING_TRANSFORMS_VERIFIED` is deliberately zero. Consequently a
 fresh build reports invalid configuration until all of the following are done:
