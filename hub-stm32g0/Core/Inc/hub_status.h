@@ -8,7 +8,11 @@ extern "C" {
 #endif
 
 #define BT_HUB_STATUS_MAGIC 0x42544832UL /* ASCII "BTH2" */
-#define BT_HUB_STATUS_VERSION 2U
+#define BT_HUB_STATUS_VERSION 3U
+
+#define BT_HUB_I2C_PROBE_NOT_RUN 0x00U
+#define BT_HUB_I2C_PROBE_BUS_STUCK 0xFEU
+#define BT_HUB_I2C_PROBE_NO_ACK 0xFFU
 
 typedef struct {
     uint32_t magic;
@@ -30,6 +34,10 @@ typedef struct {
     uint8_t clock_valid;
     uint8_t transport_valid;
     uint8_t watchdog_enabled;
+    /* Temporary cold-start diagnostic. An address value (0x28/0x29 or
+     * 0x4A/0x4B) is the first I2C address that acknowledged. */
+    uint8_t sensor_i2c_probe[3];
+    uint8_t sensor_i2c_probe_done_mask;
 } bt_hub_status_t;
 
 extern volatile bt_hub_status_t g_bt_hub_status;

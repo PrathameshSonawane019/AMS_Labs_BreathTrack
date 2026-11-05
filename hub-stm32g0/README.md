@@ -6,9 +6,11 @@ acceleration/gyroscope/magnetometer reports to the units in
 [`docs/can-protocol.md`](../docs/can-protocol.md), and publishes them on the
 shared 1 Mbit/s Classical CAN bus.
 
-The firmware implementation and host tests are complete. It has not yet been
-flashed to or qualified on the produced hardware. The hardware validation gates
-at the end of this file remain mandatory.
+The firmware implementation and host tests are complete. On 2026-11-05 the
+firmware was flashed to the produced Rev A hub and all three BNO085 UART links
+were observed online together with rising packet counters and zero parser/UART
+errors. The remaining hardware qualification gates at the end of this file are
+still mandatory.
 
 ## Implemented behavior
 
@@ -21,8 +23,12 @@ at the end of this file remain mandatory.
 - USART1 PB6/PB7, USART2 PA2/PA3, and USART3 PB10/PB11: fixed 3 Mbit/s, 8-N-1,
   circular DMA reception, overflow/error accounting, and automatic DMA restart.
 - Three independent UART-SHTP parsers: RFC1662 escaping, buffer-status flow
-  control, channel sequences, continuation reassembly, advertisements, software
-  reset recovery, and sequential Set Feature commands.
+  control, channel sequences, continuation reassembly, advertisements,
+  reset-complete/SH-2-ready gating, feature readback verification, software
+  reset recovery, and sequential J4/J5/J6 first-start configuration. Rev A
+  startup includes a 250 ms power-settle pause followed by direct software
+  resets spaced 250 ms apart; silent-port recovery can send the same reset
+  without first waiting for UART buffer credit.
 - BNO profile: accelerometer 100 Hz, calibrated gyroscope 100 Hz, calibrated
   magnetometer 50 Hz.
 - Exact integer conversions with round-half-away-from-zero and saturation:
@@ -72,8 +78,11 @@ BNO DMA buffers are consumed in the foreground. There is no dynamic allocation.
 Inspect the global volatile `g_bt_hub_status` (`magic == 0x42544832`, `BTH2`).
 It exposes the raw boot reset flags, clock, latched/live hub ID, main-loop count,
 hub state, configuration/transport flags, CAN counters, and per-port packet and
-parser-error counters. `watchdog_enabled` intentionally remains zero until the
-complete loop and recovery paths have been timed on hardware.
+parser-error counters. Status version 3 temporarily adds one cold-start I2C
+probe result per sensor: `0x4A/0x4B` means BNO application/I2C mode,
+`0x28/0x29` means BNO bootloader/I2C mode, `0xFF` means no address acknowledged,
+and `0xFE` means a line was stuck low. `watchdog_enabled` intentionally remains
+zero until the complete loop and recovery paths have been timed on hardware.
 
 PB5 is active-high. It toggles every 500 ms when configuration and transport
 are valid, or every 100 ms when a validation fault is present. PA13/PA14 remain
@@ -98,8 +107,10 @@ The checked-in per-port transforms are identity placeholders and
 `BT_HUB_MOUNTING_TRANSFORMS_VERIFIED` is deliberately zero. Consequently a
 fresh build reports invalid configuration until all of the following are done:
 
-1. Identify the exact BNO085 module and prove its UART straps/clocking and the
-   five-wire harness. Hub connector pin 5 is permanent 3.3 V, not reset.
+1. The connected modules are Adafruit BNO085 breakouts with PS1 closed, PS0
+   open/low and the onboard 32.768 kHz crystal. Preserve that configuration for
+   replacements and verify the five-wire harness. Hub connector pin 5 is
+   permanent 3.3 V, not reset.
 2. Verify the physical labels. Electrical logical ports 0/1/2 are J4/J5/J6;
    the outer rear silkscreen labels appear reversed.
 3. Measure each sensor's right-handed signed mounting transform, update

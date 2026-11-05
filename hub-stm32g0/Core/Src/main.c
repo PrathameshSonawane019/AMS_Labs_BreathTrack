@@ -10,6 +10,9 @@
 #include "stm32g0xx_hal.h"
 
 #define BT_HUB_REQUIRED_CLOCK_HZ 48000000UL
+#define BT_HUB_BNO_POWER_SETTLE_MS 250UL
+#define BT_HUB_BNO_RESET_SETTLE_MS 250UL
+#define BT_HUB_SENSOR_STARTUP_SLOT_MS 5000UL
 
 volatile bt_hub_status_t g_bt_hub_status;
 
@@ -49,11 +52,15 @@ int main(void)
     bool transforms_valid = true;
     bool id_change_reported = false;
     bool id_unstable_reported = false;
+    bool i2c_probe_complete[BT_BNO_PORT_COUNT] = {false, false, false};
     uint8_t hub_id;
     uint8_t port_id;
     uint32_t last_bus_off_count = 0U;
     uint32_t last_bus_recovered_count = 0U;
     uint32_t previous_led_ms;
+    uint32_t startup_port_deadline_ms;
+    uint8_t startup_port = 0U;
+    bool startup_sequence_complete = false;
     bool led_on = false;
 
     HAL_Init();
@@ -88,6 +95,19 @@ int main(void)
                          bt_hub_measurement_callback,
                          bt_hub_sensor_event_callback, &g_hub);
     }
+    if (transport_valid) {
+        /* All BNO085 reset pins are hard-wired high on Rev A. Give their
+         * supplies, mode straps and crystals time to settle, then issue a
+         * direct executable reset to each independent UART. The pause after
+         * each reset exceeds the documented approximately 90 ms internal
+         * initialization time before the next port is touched. */
+        HAL_Delay(BT_HUB_BNO_POWER_SETTLE_MS);
+        for (port_id = 0U; port_id < BT_BNO_PORT_COUNT; ++port_id) {
+            (void)bt_bno_port_request_software_reset(
+                &g_bno_ports[port_id], HAL_GetTick());
+            HAL_Delay(BT_HUB_BNO_RESET_SETTLE_MS);
+        }
+    }
 
     g_bt_hub_status.magic = BT_HUB_STATUS_MAGIC;
     g_bt_hub_status.version = BT_HUB_STATUS_VERSION;
@@ -96,6 +116,8 @@ int main(void)
     g_bt_hub_status.system_clock_hz = HAL_RCC_GetSysClockFreq();
     g_bt_hub_status.hub_id_latched = hub_id;
     previous_led_ms = HAL_GetTick();
+    startup_port_deadline_ms =
+        HAL_GetTick() + BT_HUB_SENSOR_STARTUP_SLOT_MS;
 
     for (;;) {
         const uint32_t now_ms = HAL_GetTick();
@@ -115,8 +137,14 @@ int main(void)
         }
 
         for (port_id = 0U; port_id < BT_BNO_PORT_COUNT; ++port_id) {
+            const bool port_configuration_allowed =
+                transport_valid &&
+                (startup_sequence_complete ||
+                 (port_id == startup_port) ||
+                 g_bno_ports[port_id].online);
+
             bt_bno_port_tick(&g_bno_ports[port_id], now_ms,
-                             transport_valid);
+                             port_configuration_allowed);
             bt_hub_core_update_port(&g_hub, port_id,
                                     g_bno_ports[port_id].online,
                                     g_bno_ports[port_id].initializing,
@@ -125,6 +153,27 @@ int main(void)
                                     g_bno_ports[port_id].reset_attempts,
                                     g_bno_ports[port_id].parser_errors,
                                     g_bno_ports[port_id].uart_errors);
+            if (transport_valid && !i2c_probe_complete[port_id] &&
+                !g_bno_ports[port_id].online &&
+                (g_bno_ports[port_id].uart_bytes == 0U) &&
+                (g_bno_ports[port_id].reset_attempts >= 3U)) {
+                g_bt_hub_status.sensor_i2c_probe[port_id] =
+                    bt_hub_uart_probe_i2c_mode(port_id);
+                g_bt_hub_status.sensor_i2c_probe_done_mask |=
+                    (uint8_t)(1U << port_id);
+                i2c_probe_complete[port_id] = true;
+            }
+        }
+        if (!startup_sequence_complete && transport_valid &&
+            (g_bno_ports[startup_port].online ||
+             ((int32_t)(now_ms - startup_port_deadline_ms) >= 0))) {
+            if ((uint8_t)(startup_port + 1U) < BT_BNO_PORT_COUNT) {
+                ++startup_port;
+                startup_port_deadline_ms =
+                    now_ms + BT_HUB_SENSOR_STARTUP_SLOT_MS;
+            } else {
+                startup_sequence_complete = true;
+            }
         }
 
         while (last_bus_off_count != g_bt_fdcan_bus_off_events) {

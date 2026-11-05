@@ -51,6 +51,19 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 - Backend API: `http://localhost:8000`
 - API docs: `http://localhost:8000/docs`
 
+## BreathTrack live telemetry
+
+The current ESP32 controller uses the versioned binary WebSocket v2 protocol
+documented in `../docs/web-telemetry-protocol.md`. FastAPI validates each batch,
+keeps only the latest live samples in memory, and forwards chart data to React
+at no more than 20 Hz per sensor.
+
+Sensor values are **not written to PostgreSQL** in this commissioning workflow.
+Pressing Stop downloads a CSV in the browser. Patient registration/login still
+uses PostgreSQL, and the legacy `/recorded-data` route remains available for a
+future explicitly enabled recording workflow, but the current frontend does
+not call it.
+
 ## Documentation Map
 
 - Local Docker workflow: `DOCKER_SETUP.md`

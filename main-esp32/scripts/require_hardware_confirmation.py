@@ -7,8 +7,8 @@ CONFIRMATION_VARIABLE = "BT_HARDWARE_VERIFIED"
 CONFIRMATION_VALUE = "GPIO25_GPIO26_CONFIRMED"
 
 
-def require_hardware_confirmation(source, target, environment):
-    del source, target, environment
+def require_hardware_confirmation(source, target, env):
+    del source, target
     if os.environ.get(CONFIRMATION_VARIABLE) == CONFIRMATION_VALUE:
         return
     print(

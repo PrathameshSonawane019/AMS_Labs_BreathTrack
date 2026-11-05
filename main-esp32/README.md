@@ -31,6 +31,9 @@ with four STM32 hubs and the normative Classical CAN v1 contract.
 - application validity flags for timing estimate, synchronization, gaps,
   saturation, online state, and measurement presence;
 - thread-safe latest-sample snapshots for future web/display/recording tasks;
+- bounded 512-sample WebSocket queue and versioned binary telemetry batches;
+- independent low-priority Wi-Fi/WebSocket task with reconnection and counters;
+- browser Start/Stop command relay through FastAPI;
 - serial `status`, `start`, `start degraded`, `stop`, and `help` commands.
 
 The CAN receive task only normalizes frames and queues them. Protocol decoding,
@@ -110,17 +113,45 @@ monotonic session timestamp, accel/gyro, optional same-slot magnetometer, sensor
 accuracy, and explicit validity flags. `bt_sample_store_snapshot()` provides a
 thread-safe latest value for each of the twelve sensors.
 
-## Deliberately not enabled yet
+The WebSocket v2 packet is defined in
+[`docs/web-telemetry-protocol.md`](../docs/web-telemetry-protocol.md). The
+network task batches up to 16 explicit 36-byte records and never blocks the CAN
+receive task. FastAPI keeps the live stream in memory and decimates it for the
+browser; no live samples are written to PostgreSQL.
+
+## One-hub web commissioning
+
+1. Start the FastAPI backend and React frontend.
+2. Build/upload `esp32dev_one_hub_web` using the normal hardware-confirmation
+   guard, then open the serial monitor at 115200 baud.
+3. Provision the network once over Serial. The values are saved in ESP32 NVS
+   and the password is never printed:
+
+   ```text
+   wifi <ssid>|<password>
+   server <computer-LAN-IP> 8000
+   network
+   ```
+
+   As an alternative for a disposable bench build, copy
+   `include/secrets.example.h` to ignored `include/secrets.h` before building.
+4. Open the React dashboard. The ESP32 controller status appears before sensor
+   data. Press **Start sensor stream**, inspect the three sensor charts, then
+   press **Stop** to download a local CSV.
+
+The commissioning environment requires only hub 0 and permits unverified
+mounting transforms. It is intentionally unsuitable for final research data.
+The production environment keeps the four-hub/configuration-valid interlock.
+
+## Production items still deliberately external
 
 - No GPIO25/GPIO26 access in the default build until continuity is measured.
-- No embedded Wi-Fi SSID or password.
-- No WebSocket upload until a credential provisioning method and a versioned
-  timestamp-preserving backend packet are agreed.
+- No committed Wi-Fi SSID or password; local values belong only in ignored
+  `include/secrets.h`.
 - No OLED access until the installed module and its exact pins are verified.
 - No physical flash/upload was performed by this implementation.
 
-The old 37-byte WebSocket packet contains only channel plus nine floats and uses
-server-arrival time. Reusing it as the authoritative recording format would
-discard the new session timestamp, slot counter, validity, accuracy, gap, and
-recovery information. It may later be retained only as a decimated legacy
-visualization stream; recording needs a versioned binary format.
+The backend retains temporary compatibility with the old 37-byte BNO055 packet,
+but the new controller exclusively emits WebSocket telemetry v2. The v2 format
+preserves session timestamp, slot counter, validity, accuracy, gaps and sensor
+identity.

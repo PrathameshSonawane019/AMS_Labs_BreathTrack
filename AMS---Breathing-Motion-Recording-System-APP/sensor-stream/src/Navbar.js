@@ -43,6 +43,9 @@ function Navbar() {
             <Link to="/main" className={navClass("/main")}>
               Live monitor
             </Link>
+            <Link to="/setup" className={navClass("/setup")}>
+              Wi-Fi setup
+            </Link>
             <button type="button" className="logout-btn" onClick={handleLogout} aria-label="Log out" title="Log out">
               <svg
                 xmlns="http://www.w3.org/2000/svg"

@@ -148,6 +148,7 @@ typedef struct {
     uint8_t epoch_valid_hub_mask;
     uint8_t sensors_online;
     bool session_degraded;
+    bool commissioning_allow_unverified_configuration;
     bool activation_pending;
     uint32_t session_id;
     uint16_t sync_sequence;
@@ -182,6 +183,8 @@ void bt_controller_init(bt_main_controller_t *controller,
 
 void bt_controller_tick(bt_main_controller_t *controller, uint32_t now_ms);
 void bt_controller_seed_sequences(bt_main_controller_t *controller, uint16_t seed);
+void bt_controller_set_commissioning_mode(bt_main_controller_t *controller,
+                                          bool allow_unverified_configuration);
 bt_controller_result_t bt_controller_ingest(bt_main_controller_t *controller,
                                              const bt_can_frame_t *frame,
                                              uint32_t now_ms);

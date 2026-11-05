@@ -5,6 +5,7 @@
 #include <Preferences.h>
 #endif
 
+#include <cstdio>
 #include <cstring>
 
 #include "breathtrack_can.h"
@@ -12,12 +13,20 @@
 #include "main_status.h"
 #include "sample_store.h"
 #include "twai_receiver.h"
+#include "web_gateway.h"
 
 #if BT_TWAI_PINS_VERIFIED
 #define BT_COMMAND_SEQUENCE_BLOCK 32767U
 #endif
-#define BT_SERIAL_COMMAND_LENGTH 64U
+#define BT_SERIAL_COMMAND_LENGTH 160U
 #define BT_RX_DRAIN_LIMIT 512U
+
+#ifndef BT_REQUIRED_HUB_MASK
+#define BT_REQUIRED_HUB_MASK BT_CONTROLLER_ALL_HUBS_MASK
+#endif
+#ifndef BT_COMMISSIONING_ALLOW_UNVERIFIED
+#define BT_COMMISSIONING_ALLOW_UNVERIFIED 0
+#endif
 
 volatile bt_main_status_t g_bt_main_status = {};
 
@@ -84,6 +93,7 @@ static bool controller_transmit(const bt_can_frame_t *frame, void *)
 static void controller_sample(const bt_sensor_sample_t *sample, void *)
 {
     bt_sample_store_publish(sample);
+    (void)bt_web_gateway_publish_sample(sample, s_controller.session_id);
     ++g_bt_main_status.samples_emitted;
     g_bt_main_status.last_sample_sensor = sample->global_sensor_id;
     g_bt_main_status.last_sample_counter = sample->sample_counter;
@@ -153,6 +163,13 @@ static void print_status(void)
         static_cast<unsigned long>(diagnostics.vector_missing_reports),
         static_cast<unsigned long>(diagnostics.tx_failures),
         static_cast<unsigned long>(g_bt_main_status.bus_off_events));
+    Serial.printf(
+        "WEB queued=%lu sent=%lu batches=%lu drops=%lu sendfail=%lu\n",
+        static_cast<unsigned long>(g_bt_main_status.web_samples_queued),
+        static_cast<unsigned long>(g_bt_main_status.web_samples_sent),
+        static_cast<unsigned long>(g_bt_main_status.web_batches_sent),
+        static_cast<unsigned long>(g_bt_main_status.web_sample_queue_drops),
+        static_cast<unsigned long>(g_bt_main_status.web_send_failures));
 }
 
 static void print_help(void)
@@ -162,6 +179,9 @@ static void print_help(void)
     Serial.println("  start           require all 4 hubs and all 12 sensors");
     Serial.println("  start degraded  allow missing sensors, but still require 4 hubs");
     Serial.println("  stop            drain and stop the active session");
+    Serial.println("  wifi <ssid>|<password>  save Wi-Fi credentials to NVS");
+    Serial.println("  server <host> [port]    save backend address to NVS");
+    Serial.println("  network         show Wi-Fi/WebSocket status (never prints password)");
     Serial.println("  help            show this command list");
 }
 
@@ -182,6 +202,40 @@ static void execute_serial_command(const char *command)
         const bt_controller_result_t result =
             bt_controller_stop_session(&s_controller, millis());
         Serial.printf("STOP result=%s\n", controller_result_name(result));
+    } else if (std::strncmp(command, "wifi ", 5U) == 0) {
+        const char *arguments = &command[5];
+        const char *separator = std::strchr(arguments, '|');
+        char ssid[33] = {};
+        char password[65] = {};
+
+        if ((separator == nullptr) ||
+            ((size_t)(separator - arguments) >= sizeof(ssid)) ||
+            (std::strlen(separator + 1) >= sizeof(password))) {
+            Serial.println("WIFI result=INVALID format: wifi <ssid>|<password>");
+        } else {
+            std::memcpy(ssid, arguments, (size_t)(separator - arguments));
+            std::strncpy(password, separator + 1, sizeof(password) - 1U);
+            Serial.printf("WIFI result=%s\n",
+                          bt_web_gateway_configure_wifi(ssid, password)
+                              ? "OK"
+                              : "FAILED");
+        }
+    } else if (std::strncmp(command, "server ", 7U) == 0) {
+        char host[64] = {};
+        unsigned port = 8000U;
+        const int parsed = std::sscanf(&command[7], "%63s %u", host, &port);
+
+        if ((parsed < 1) || (port == 0U) || (port > 65535U)) {
+            Serial.println("SERVER result=INVALID format: server <host> [port]");
+        } else {
+            Serial.printf("SERVER result=%s\n",
+                          bt_web_gateway_configure_server(
+                              host, static_cast<uint16_t>(port))
+                              ? "OK"
+                              : "FAILED");
+        }
+    } else if (std::strcmp(command, "network") == 0) {
+        bt_web_gateway_print_configuration();
     } else if (std::strcmp(command, "help") == 0) {
         print_help();
     } else if (command[0] != '\0') {
@@ -208,6 +262,34 @@ static void service_serial_commands(void)
     }
 }
 
+static void service_web_commands(void)
+{
+    bt_web_command_t command;
+
+    while (bt_web_gateway_take_command(&command)) {
+        if (command.kind == BT_WEB_COMMAND_START) {
+            const uint32_t session_id = s_next_session_id++;
+            const bt_controller_result_t result =
+                bt_controller_start_session(&s_controller, session_id,
+                                            command.allow_degraded, millis());
+            bt_web_gateway_report_command_result(
+                command.kind, controller_result_name(result), session_id);
+            Serial.printf("WEB START session=%lu result=%s\n",
+                          static_cast<unsigned long>(session_id),
+                          controller_result_name(result));
+        } else if (command.kind == BT_WEB_COMMAND_STOP) {
+            const uint32_t session_id = s_controller.session_id;
+            const bt_controller_result_t result =
+                bt_controller_stop_session(&s_controller, millis());
+            bt_web_gateway_report_command_result(
+                command.kind, controller_result_name(result), session_id);
+            Serial.printf("WEB STOP session=%lu result=%s\n",
+                          static_cast<unsigned long>(session_id),
+                          controller_result_name(result));
+        }
+    }
+}
+
 void setup(void)
 {
     Serial.begin(115200);
@@ -220,13 +302,21 @@ void setup(void)
     g_bt_main_status.state = BT_MAIN_BOOTING;
     g_bt_main_status.codec_self_test_ok = codec_self_test() ? 1U : 0U;
     bt_sample_store_init();
-    bt_controller_init(&s_controller, BT_CONTROLLER_ALL_HUBS_MASK, now_ms,
+    bt_controller_init(&s_controller, BT_REQUIRED_HUB_MASK, now_ms,
                        controller_transmit, controller_sample, controller_event,
                        nullptr);
+    bt_controller_set_commissioning_mode(
+        &s_controller, BT_COMMISSIONING_ALLOW_UNVERIFIED != 0);
     bt_controller_seed_sequences(&s_controller, 0U);
+    if (!bt_web_gateway_init()) {
+        Serial.println("FATAL: web gateway queue/task initialization failed.");
+    }
 
     Serial.printf("BreathTrack ESP32 controller, CAN protocol v%u\n",
                   BT_CAN_PROTOCOL_VERSION);
+    Serial.printf("Required hub mask: 0x%02X, commissioning=%u\n",
+                  BT_REQUIRED_HUB_MASK,
+                  BT_COMMISSIONING_ALLOW_UNVERIFIED != 0 ? 1U : 0U);
     if (g_bt_main_status.codec_self_test_ok == 0U) {
         g_bt_main_status.state = BT_MAIN_CODEC_FAILED;
         Serial.println("FATAL: shared CAN codec self-test failed; transport not started.");
@@ -257,6 +347,7 @@ void loop(void)
     const uint32_t now_ms = millis();
 
     service_serial_commands();
+    service_web_commands();
     if (s_transport_ready) {
         bt_can_frame_t frame = {};
         uint16_t drained = 0U;
@@ -267,6 +358,13 @@ void loop(void)
         }
         bt_controller_tick(&s_controller, now_ms);
         update_debug_status();
+        bt_web_gateway_publish_status(
+            static_cast<uint8_t>(s_controller.state),
+            s_controller.required_hub_mask,
+            s_controller.online_hub_mask,
+            s_controller.configuration_valid_hub_mask,
+            s_controller.sensors_online,
+            s_controller.session_id);
 
         if ((uint32_t)(now_ms - s_last_status_print_ms) >= 1000U) {
             s_last_status_print_ms = now_ms;

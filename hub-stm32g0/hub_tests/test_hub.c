@@ -137,25 +137,148 @@ static bool test_bno_configuration_handshake(void)
     const uint8_t advertisement[] = {
         0x7E, 0x01, 0x05, 0x00, 0x00, 0x00, 0x00, 0x7E
     };
+    const uint8_t reset_complete[] = {
+        0x7E, 0x01, 0x05, 0x00, 0x01, 0x00, 0x01, 0x7E
+    };
+    const uint8_t sh2_initialized[] = {
+        0x7E, 0x01, 0x14, 0x00, 0x02, 0x00,
+        0xF1, 0x00, 0x84, 0x00, 0x00, 0x00, 0x01, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x7E
+    };
     const uint8_t buffer_status[] = {0x7E, 0x00, 0x40, 0x00, 0x7E};
+    const uint8_t accel_feature[] = {
+        0x7E, 0x01, 0x15, 0x00, 0x02, 0x01,
+        0xFC, 0x01, 0x00, 0x00, 0x00, 0x20, 0x27, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x7E
+    };
+    const uint8_t gyro_feature[] = {
+        0x7E, 0x01, 0x15, 0x00, 0x02, 0x02,
+        0xFC, 0x02, 0x00, 0x00, 0x00, 0x10, 0x27, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x7E
+    };
+    const uint8_t mag_feature[] = {
+        0x7E, 0x01, 0x15, 0x00, 0x02, 0x03,
+        0xFC, 0x03, 0x00, 0x00, 0x00, 0x20, 0x4E, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x7E
+    };
 
     bt_bno_port_init(&port, 1U, NULL, 0U, fixture_write,
                      fixture_measurement, NULL, &fixture);
     bt_bno_port_feed(&port, advertisement, sizeof(advertisement), 100U, 1U);
     bt_bno_port_tick(&port, 1U, true);
+    ASSERT_EQ(BT_BNO_WAIT_READY, port.state);
+    ASSERT_EQ(0, fixture.length);
+
+    bt_bno_port_feed(&port, reset_complete, sizeof(reset_complete), 200U, 2U);
+    bt_bno_port_tick(&port, 2U, true);
+    ASSERT_EQ(BT_BNO_WAIT_READY, port.state);
+    bt_bno_port_feed(&port, sh2_initialized, sizeof(sh2_initialized), 300U, 3U);
+    bt_bno_port_tick(&port, 3U, true);
     ASSERT_EQ(BT_BNO_NEED_BUFFER_QUERY, port.state);
-    bt_bno_port_tick(&port, 1U, true);
+
+    bt_bno_port_tick(&port, 3U, true);
     ASSERT_EQ(3, fixture.length);
     ASSERT_EQ(0x7E, fixture.bytes[0]);
     ASSERT_EQ(0x00, fixture.bytes[1]);
     ASSERT_EQ(0x7E, fixture.bytes[2]);
     ASSERT_EQ(BT_BNO_WAIT_BUFFER_STATUS, port.state);
 
-    bt_bno_port_feed(&port, buffer_status, sizeof(buffer_status), 200U, 2U);
-    bt_bno_port_tick(&port, 2U, true);
+    bt_bno_port_feed(&port, buffer_status, sizeof(buffer_status), 400U, 4U);
+    bt_bno_port_tick(&port, 4U, true);
     ASSERT_EQ(BT_BNO_NEED_BUFFER_QUERY, port.state);
-    ASSERT_EQ(BT_BNO_ACTION_SET_GYRO, port.action);
+    ASSERT_EQ(BT_BNO_ACTION_VERIFY_ACCEL, port.action);
     ASSERT_TRUE(fixture.length > 3U);
+
+    bt_bno_port_tick(&port, 14U, true);
+    bt_bno_port_feed(&port, buffer_status, sizeof(buffer_status), 500U, 15U);
+    bt_bno_port_tick(&port, 15U, true);
+    ASSERT_EQ(BT_BNO_WAIT_FEATURE_RESPONSE, port.state);
+    bt_bno_port_feed(&port, accel_feature, sizeof(accel_feature), 600U, 16U);
+    bt_bno_port_tick(&port, 16U, true);
+    ASSERT_EQ(BT_BNO_ACTION_SET_GYRO, port.action);
+    ASSERT_EQ(BT_BNO_NEED_BUFFER_QUERY, port.state);
+
+    bt_bno_port_tick(&port, 26U, true);
+    bt_bno_port_feed(&port, buffer_status, sizeof(buffer_status), 700U, 27U);
+    bt_bno_port_tick(&port, 27U, true);
+    ASSERT_EQ(BT_BNO_ACTION_VERIFY_GYRO, port.action);
+    bt_bno_port_tick(&port, 37U, true);
+    bt_bno_port_feed(&port, buffer_status, sizeof(buffer_status), 800U, 38U);
+    bt_bno_port_tick(&port, 38U, true);
+    ASSERT_EQ(BT_BNO_WAIT_FEATURE_RESPONSE, port.state);
+    bt_bno_port_feed(&port, gyro_feature, sizeof(gyro_feature), 900U, 39U);
+    bt_bno_port_tick(&port, 39U, true);
+    ASSERT_EQ(BT_BNO_ACTION_SET_MAG, port.action);
+
+    bt_bno_port_tick(&port, 49U, true);
+    bt_bno_port_feed(&port, buffer_status, sizeof(buffer_status), 1000U, 50U);
+    bt_bno_port_tick(&port, 50U, true);
+    ASSERT_EQ(BT_BNO_ACTION_VERIFY_MAG, port.action);
+    bt_bno_port_tick(&port, 60U, true);
+    bt_bno_port_feed(&port, buffer_status, sizeof(buffer_status), 1100U, 61U);
+    bt_bno_port_tick(&port, 61U, true);
+    ASSERT_EQ(BT_BNO_WAIT_FEATURE_RESPONSE, port.state);
+    ASSERT_TRUE(!bt_bno_port_configuration_complete(&port));
+    bt_bno_port_feed(&port, mag_feature, sizeof(mag_feature), 1200U, 62U);
+    bt_bno_port_tick(&port, 62U, true);
+    ASSERT_EQ(BT_BNO_WAIT_REPORTS, port.state);
+    ASSERT_TRUE(bt_bno_port_configuration_complete(&port));
+    return true;
+}
+
+static bool test_bno_rejects_disabled_feature_response(void)
+{
+    bt_bno_port_t port;
+    bno_fixture_t fixture = {0};
+    const uint8_t disabled_accel[] = {
+        0x7E, 0x01, 0x15, 0x00, 0x02, 0x00,
+        0xFC, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x7E
+    };
+
+    bt_bno_port_init(&port, 0U, NULL, 0U, fixture_write,
+                     fixture_measurement, NULL, &fixture);
+    port.state = BT_BNO_WAIT_FEATURE_RESPONSE;
+    port.action = BT_BNO_ACTION_VERIFY_ACCEL;
+    bt_bno_port_feed(&port, disabled_accel, sizeof(disabled_accel),
+                     100U, 1U);
+    bt_bno_port_tick(&port, 1U, true);
+    ASSERT_EQ(BT_BNO_WAIT_FEATURE_RESPONSE, port.state);
+    ASSERT_TRUE(!bt_bno_port_configuration_complete(&port));
+
+    bt_bno_port_tick(&port, 250U, true);
+    ASSERT_EQ(BT_BNO_WAIT_FEATURE_RESPONSE, port.state);
+    bt_bno_port_tick(&port, 251U, true);
+    ASSERT_EQ(BT_BNO_BACKOFF, port.state);
+    ASSERT_EQ(BT_BNO_ACTION_SOFTWARE_RESET, port.action);
+    return true;
+}
+
+static bool test_bno_direct_reset_without_credit(void)
+{
+    bt_bno_port_t port;
+    bno_fixture_t fixture = {0};
+    const uint8_t expected[] = {
+        0x7E, 0x01, 0x05, 0x00, 0x01, 0x00, 0x01, 0x7E
+    };
+
+    bt_bno_port_init(&port, 2U, NULL, 0U, fixture_write,
+                     fixture_measurement, NULL, &fixture);
+    ASSERT_EQ(0, port.tx_credit);
+    ASSERT_TRUE(bt_bno_port_request_software_reset(&port, 250U));
+    ASSERT_EQ(sizeof(expected), fixture.length);
+    ASSERT_TRUE(memcmp(expected, fixture.bytes, sizeof(expected)) == 0);
+    ASSERT_EQ(1, port.reset_attempts);
+    ASSERT_EQ(BT_BNO_WAIT_ADVERTISEMENT, port.state);
+    ASSERT_EQ(BT_BNO_ACTION_GET_ADVERTISEMENT, port.action);
+    ASSERT_EQ(250, port.state_started_ms);
+    ASSERT_EQ(250, port.last_packet_ms);
+    ASSERT_EQ(0, port.tx_credit);
     return true;
 }
 
@@ -352,6 +475,10 @@ int main(void)
         {"BNO report decoding", test_bno_decodes_timestamped_report},
         {"BNO continuation reassembly", test_bno_reassembles_continuations},
         {"BNO configuration handshake", test_bno_configuration_handshake},
+        {"BNO disabled feature rejection",
+         test_bno_rejects_disabled_feature_response},
+        {"BNO direct reset without credit",
+         test_bno_direct_reset_without_credit},
         {"unsupported start profile", test_start_profile_reports_unsupported},
         {"config ACK command kind", test_config_ack_uses_base_command_kind},
         {"session sync slot and drain", test_session_sync_slot_and_drain},

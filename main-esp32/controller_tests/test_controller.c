@@ -569,6 +569,24 @@ static void test_rejected_start_cancels_successful_hubs(void)
     CHECK(controller.command.expected_mask == BT_CONTROLLER_ALL_HUBS_MASK);
 }
 
+static void test_one_hub_commissioning_mode(void)
+{
+    bt_main_controller_t controller;
+    test_sink_t sink;
+
+    memset(&sink, 0, sizeof(sink));
+    bt_controller_init(&controller, 0x01U, 0U,
+                       test_tx, test_sample, test_event, &sink);
+    ingest_invalid_configuration_heartbeat(&controller, 0U, 0x06U, 1U);
+    CHECK(bt_controller_start_session(&controller, 501U, true, 10U) ==
+          BT_CONTROLLER_E_CONFIGURATION);
+    bt_controller_set_commissioning_mode(&controller, true);
+    CHECK(bt_controller_start_session(&controller, 501U, true, 11U) ==
+          BT_CONTROLLER_OK);
+    CHECK(controller.required_hub_mask == 0x01U);
+    CHECK(controller.command.expected_mask == 0x01U);
+}
+
 int main(void)
 {
     test_discovery_and_session();
@@ -583,6 +601,7 @@ int main(void)
     test_sync_timeline_and_heartbeat_timeout();
     test_counter_rollover();
     test_rejected_start_cancels_successful_hubs();
+    test_one_hub_commissioning_mode();
 
     if (g_failures != 0UL) {
         printf("%lu of %lu controller checks failed.\n", g_failures, g_checks);

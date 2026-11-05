@@ -1,8 +1,8 @@
 Import("env")
 
 
-def block_provisional_upload(source, target, environment):
-    del source, target, environment
+def block_provisional_upload(source, target, env):
+    del source, target
     print(
         "ERROR: This target only compile-checks provisional TWAI pins and cannot be uploaded."
     )

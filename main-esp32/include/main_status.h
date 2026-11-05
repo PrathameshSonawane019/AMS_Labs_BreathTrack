@@ -46,6 +46,11 @@ typedef struct {
     volatile uint8_t hubs_online_mask;
     volatile uint8_t hubs_configuration_valid_mask;
     volatile uint8_t sensors_online;
+    volatile uint32_t web_samples_queued;
+    volatile uint32_t web_samples_sent;
+    volatile uint32_t web_sample_queue_drops;
+    volatile uint32_t web_batches_sent;
+    volatile uint32_t web_send_failures;
 } bt_main_status_t;
 
 extern volatile bt_main_status_t g_bt_main_status;

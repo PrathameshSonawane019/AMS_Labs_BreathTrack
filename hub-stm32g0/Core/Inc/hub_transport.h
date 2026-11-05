@@ -41,6 +41,9 @@ bool bt_hub_uart_write(uint8_t port_id,
                        void *context);
 void bt_hub_uart_service_dma(bt_bno_port_t ports[BT_BNO_PORT_COUNT],
                              uint32_t now_ms);
+/* Temporarily releases one UART as open-drain GPIO and performs address-only
+ * I2C probes. The UART/DMA configuration is restored before returning. */
+uint8_t bt_hub_uart_probe_i2c_mode(uint8_t port_id);
 
 extern volatile uint32_t g_bt_fdcan_rx_lost;
 extern volatile uint32_t g_bt_fdcan_bus_off_events;

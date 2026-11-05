@@ -28,8 +28,10 @@ typedef enum {
 
 typedef enum {
     BT_BNO_WAIT_ADVERTISEMENT = 0,
+    BT_BNO_WAIT_READY,
     BT_BNO_NEED_BUFFER_QUERY,
     BT_BNO_WAIT_BUFFER_STATUS,
+    BT_BNO_WAIT_FEATURE_RESPONSE,
     BT_BNO_WAIT_REPORTS,
     BT_BNO_ONLINE,
     BT_BNO_BACKOFF
@@ -38,8 +40,11 @@ typedef enum {
 typedef enum {
     BT_BNO_ACTION_GET_ADVERTISEMENT = 0,
     BT_BNO_ACTION_SET_ACCEL,
+    BT_BNO_ACTION_VERIFY_ACCEL,
     BT_BNO_ACTION_SET_GYRO,
+    BT_BNO_ACTION_VERIFY_GYRO,
     BT_BNO_ACTION_SET_MAG,
+    BT_BNO_ACTION_VERIFY_MAG,
     BT_BNO_ACTION_SOFTWARE_RESET
 } bt_bno_action_t;
 
@@ -94,6 +99,7 @@ typedef struct {
     bool advertisement_seen;
     bool report_seen[3];
     uint8_t accuracy[3];
+    uint8_t startup_flags;
     uint32_t last_report_ms[3];
     uint32_t last_packet_ms;
     uint32_t state_started_ms;
@@ -136,6 +142,11 @@ void bt_bno_port_tick(bt_bno_port_t *port,
                       uint32_t now_ms,
                       bool configuration_allowed);
 
+/* Sends the executable reset without waiting for UART buffer credit. This is
+ * used only for startup/recovery when a silent BNO085 cannot answer a buffer
+ * status query. */
+bool bt_bno_port_request_software_reset(bt_bno_port_t *port,
+                                        uint32_t now_ms);
 void bt_bno_port_note_uart_error(bt_bno_port_t *port);
 bool bt_bno_port_configuration_complete(const bt_bno_port_t *port);
 bool bt_bno_axis_transform_valid(const bt_bno_axis_transform_t *transform);

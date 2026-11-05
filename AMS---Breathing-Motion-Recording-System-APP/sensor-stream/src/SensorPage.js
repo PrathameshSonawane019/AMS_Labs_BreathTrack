@@ -33,143 +33,7 @@ function downloadCSV(data, filename = "sensor_data.csv") {
   document.body.removeChild(link);
 }
 
-function prepareCombinedData(allData, spirometerData) {
-  const allEntries = [];
-
-  Object.values(allData).forEach(deviceData => {
-    deviceData.forEach(entry => {
-      allEntries.push({
-        ...entry,
-        dataType: "sensor"
-      });
-    });
-  });
-
-  spirometerData.forEach(entry => {
-    allEntries.push({
-      ...entry,
-      dataType: "spirometer",
-      ModuleID: "SPIROMETER",
-      SensorID: "SPIRO",
-      accelX: "",
-      accelY: "",
-      accelZ: "",
-      gyroX: "",
-      gyroY: "",
-      gyroY: "",
-      magX: "",
-      magY: "",
-      magZ: ""
-    });
-  });
-
-  allEntries.sort((a, b) => a.timestamp - b.timestamp);
-  return allEntries;
-}
-
-
-
-// --------------------------------
-// SEND TO FASTAPI
-// --------------------------------
-async function saveRecordedInfoToDB(sheetData) {
-  try {
-    const userInfo = JSON.parse(localStorage.getItem("userInfo"));
-
-    // ⚠️ VALIDATION: Check required fields exist
-    if (!userInfo?.PatientId) {
-      console.error("❌ ERROR: PatientId not found in localStorage. User must be logged in.");
-      alert("ERROR: User information missing. Please log in again.");
-      return false;
-    }
-
-    if (!userInfo?.TestId) {
-      console.error("❌ ERROR: TestId not found. Cannot save without test_id.");
-      alert("ERROR: Test ID missing. Please initialize recording properly.");
-      return false;
-    }
-
-    // ⚠️ VALIDATION: Check data exists
-    if (!sheetData || sheetData.length === 0) {
-      console.error("❌ ERROR: No data to save.");
-      alert("ERROR: No sensor data collected.");
-      return false;
-    }
-
-    // Separate sensor and spirometer data
-    const sensorData = sheetData.filter(row => row.dataType === "sensor");
-    const spirometerData = sheetData.filter(row => row.dataType === "spirometer");
-
-    console.log(`📊 Attempting to save: ${sensorData.length} sensor readings, ${spirometerData.length} spirometer readings`);
-
-    const payload = sheetData.map(row => ({
-      patient_id: userInfo.PatientId || "",
-      test_id: userInfo.TestId || "",
-      weight: userInfo.Weight || "",
-      height: userInfo.Height || "",
-      waist_circumference: userInfo.Waist_circumference || "",
-      chest_circumference: userInfo.Chest_circumference || "",
-      gender: userInfo.gender || "",
-      age: userInfo.age || "",
-
-      moduleID: row.ModuleID || "",
-      sensorID: row.SensorID || "",
-      dataType: row.dataType || "",
-      timestamp: row.timestamp || "",
-      elapsedTime: row.elapsedTime || "",
-
-      accelX: row.accelX || 0,
-      accelY: row.accelY || 0,
-      accelZ: row.accelZ || 0,
-      gyroX: row.gyroX || 0,
-      gyroY: row.gyroY || 0,
-      gyroZ: row.gyroZ || 0,
-      magX: row.magX || 0,
-      magY: row.magY || 0,
-      magZ: row.magZ || 0,
-
-      value: row.value || 0,
-      spirometerValue: row.value || 0
-    }));
-
-    // Determine backend host
-    const backendHost = process.env.REACT_APP_BACKEND_HOST || window.location.hostname || "localhost";
-    const backendURL = `http://${backendHost}:8000/recorded-data`;
-    
-    console.log(`📤 Sending to: ${backendURL}`);
-    console.log(`📦 Payload size: ${payload.length} rows`);
-
-    const response = await fetch(backendURL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      console.error("❌ API Error Response:", result);
-      console.error("❌ Status:", response.status);
-      alert(`Database Save Failed: ${result.detail || result.msg || "Unknown error"}`);
-      return false;
-    }
-
-    console.log("✅ SUCCESS - ADDED TO DATABASE:", result);
-    alert(`✅ Successfully saved ${result.stored} records to database!`);
-    return true;
-
-  } catch (err) {
-    console.error("❌ DB Save Error:", err);
-    console.error("Stack:", err.stack);
-    alert(`❌ Error saving to database: ${err.message}`);
-    return false;
-  }
-}
-
-
-
-// ---------------- Combined CSV (unchanged, only shifted to after DB save)
-// ----------------
+// ---------------- Combined CSV (local download only; no database upload)
 function downloadCombinedValuesCSV(allData, spirometerData, filename = "combined_values.csv") {
 
   const allEntries = [];
@@ -261,6 +125,25 @@ function downloadCombinedValuesCSV(allData, spirometerData, filename = "combined
   document.body.removeChild(link);
 }
 
+function downloadRecordedSession(recordingData) {
+  const sensorRows = Object.values(recordingData.sensor || {}).flat();
+  const spirometerRows = recordingData.spirometer || [];
+  if (sensorRows.length === 0) {
+    alert("No sensor values were received during this session.");
+    return;
+  }
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  if (spirometerRows.length > 0) {
+    downloadCombinedValuesCSV(
+      recordingData.sensor,
+      spirometerRows,
+      `recording_${timestamp}.csv`
+    );
+  } else {
+    downloadCSV(sensorRows, `sensor_recording_${timestamp}.csv`);
+  }
+}
+
 // ---------------- Chart Component ----------------
 function Chart({ data, keys, title, yAxisDomain }) {
   const colors = ["#0b7a75", "#2563eb", "#e88924", "#7c3aed", "#0f9f75", "#dc4c64"];
@@ -320,7 +203,8 @@ const SensorPage = () => {
   const [recordingData, setRecordingData] = useState({ sensor: {}, spirometer: [] });
   const [sensorLastMinuteCount, setSensorLastMinuteCount] = useState({});
   const [sensorThisMinuteCount, setSensorThisMinuteCount] = useState({});
-  const downloadTracker = useRef({});
+  const [controllerStatus, setControllerStatus] = useState(null);
+  const [commandPending, setCommandPending] = useState(null);
   const sensorTimestampsRef = useRef({});
   const lastMinuteUpdateTimeRef = useRef({});
   const currentMinuteRef = useRef({});
@@ -334,10 +218,25 @@ const SensorPage = () => {
   const spirometerStartTimeRef = useRef(null);
   const serialBufferRef = useRef("");
   const unknownSpirometerLineCountRef = useRef(0);
+  const sensorSessionEpochRef = useRef(null);
+  const sensorSessionIdRef = useRef(null);
+  const commandPendingRef = useRef(null);
+  const selectedDeviceRef = useRef(null);
+  const recordingDataRef = useRef({ sensor: {}, spirometer: [] });
+  const pendingStopDownloadRef = useRef(false);
+  const startProgressSeenRef = useRef(false);
 
   useEffect(() => {
     isRecordingRef.current = isRecording;
   }, [isRecording]);
+
+  useEffect(() => {
+    selectedDeviceRef.current = selectedDevice;
+  }, [selectedDevice]);
+
+  useEffect(() => {
+    recordingDataRef.current = recordingData;
+  }, [recordingData]);
 
   useEffect(() => {
     spirometerVerifiedRef.current = spirometerVerified;
@@ -478,10 +377,14 @@ const SensorPage = () => {
                   setLatestSpirometer(spirometerEntry);
 
                   if (isRecordingRef.current) {
-                    setRecordingData(prev => ({
-                      ...prev,
-                      spirometer: [...prev.spirometer, spirometerEntry]
-                    }));
+                    setRecordingData(prev => {
+                      const next = {
+                        ...prev,
+                        spirometer: [...prev.spirometer, spirometerEntry]
+                      };
+                      recordingDataRef.current = next;
+                      return next;
+                    });
                   }
                 } else if (unknownSpirometerLineCountRef.current < 5) {
                   unknownSpirometerLineCountRef.current += 1;
@@ -524,44 +427,36 @@ const SensorPage = () => {
 
   // Start/Stop recording
   const startRecording = () => {
-    if (!spirometerVerified || !sensorStreamReady) {
-      alert("Cannot start recording: both spirometer and sensor streams must be verified first.");
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      alert("Cannot start: the BreathTrack controller is not connected.");
       return;
     }
-    setIsRecording(true);
-    setRecordingData({ sensor: {}, spirometer: [] });
-    setConnectionStatus("Recording...");
+    commandPendingRef.current = "start";
+    startProgressSeenRef.current = false;
+    setCommandPending("start");
+    const emptyRecording = { sensor: {}, spirometer: [] };
+    recordingDataRef.current = emptyRecording;
+    pendingStopDownloadRef.current = false;
+    setRecordingData(emptyRecording);
+    setConnectionStatus("Starting sensor session...");
     latestSpirometerTimestampRef.current = Date.now();
+    sensorSessionEpochRef.current = null;
+    sensorSessionIdRef.current = null;
+    wsRef.current.send(JSON.stringify({
+      type: "command",
+      command: "start",
+      allowDegraded: true
+    }));
   };
 
-  const stopRecording = async () => {
-    setIsRecording(false);
-    setConnectionStatus(spirometerVerified ? "Spirometer Verified" : "Disconnected");
-
-    if (Object.keys(recordingData.sensor).length === 0 && recordingData.spirometer.length === 0) return;
-
-    const hasSensorData = Object.values(recordingData.sensor).some(deviceRows => deviceRows.length > 0);
-    const hasSpirometerData = recordingData.spirometer.length > 0;
-
-    if (!hasSensorData || !hasSpirometerData) {
-      alert("Invalid recording: both sensor and spirometer readings are required for a valid result.");
-      return;
+  const stopRecording = () => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "command", command: "stop" }));
+      commandPendingRef.current = "stop";
+      setCommandPending("stop");
     }
-
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-
-    // STEP 1: Merge Sensor + Spirometer
-    const preparedData = prepareCombinedData(recordingData.sensor, recordingData.spirometer);
-
-    // STEP 2: Store in backend DB
-    const dbSaved = await saveRecordedInfoToDB(preparedData);
-
-    // STEP 3: Download CSV only if DB success
-    if (dbSaved) {
-      downloadCombinedValuesCSV(recordingData.sensor, recordingData.spirometer, `recording_${timestamp}.csv`);
-    } else {
-      alert("❌ Data NOT saved to database. CSV not downloaded.");
-    }
+    pendingStopDownloadRef.current = true;
+    setConnectionStatus("Stopping and draining sensor session...");
 };
 
   // WebSocket for sensor data
@@ -580,9 +475,9 @@ const SensorPage = () => {
           if (isRecordingRef.current) {
             setConnectionStatus("Recording...");
           } else if (spirometerVerifiedRef.current) {
-            setConnectionStatus("Connected to Sensor + Spirometer");
+            setConnectionStatus("Web Connected - Spirometer Ready");
           } else {
-            setConnectionStatus("Sensor Connected - Waiting for Spirometer");
+            setConnectionStatus("Web Connected - Waiting for ESP32");
           }
           ws.send(JSON.stringify({ deviceId: "viewer" }));
         };
@@ -590,12 +485,69 @@ const SensorPage = () => {
         ws.onmessage = (event) => {
           try {
             const parsed = JSON.parse(event.data);
+
+            if (parsed.type === "controllerStatus") {
+              setControllerStatus(parsed);
+              if (parsed.state === "RECORDING") {
+                isRecordingRef.current = true;
+                setIsRecording(true);
+                commandPendingRef.current = null;
+                setCommandPending(null);
+                setConnectionStatus("Recording...");
+              } else if (parsed.state === "ARMING" || parsed.state === "CANCELING_START") {
+                startProgressSeenRef.current = true;
+              } else if (parsed.state !== "ARMING" && parsed.state !== "STOPPING") {
+                isRecordingRef.current = false;
+                setIsRecording(false);
+                if (pendingStopDownloadRef.current) {
+                  pendingStopDownloadRef.current = false;
+                  downloadRecordedSession(recordingDataRef.current);
+                }
+                if (commandPendingRef.current === "stop" ||
+                    (commandPendingRef.current === "start" && startProgressSeenRef.current)) {
+                  commandPendingRef.current = null;
+                  setCommandPending(null);
+                }
+                setConnectionStatus(spirometerVerifiedRef.current
+                  ? "Controller Connected - Sensor + Spirometer Ready"
+                  : "Controller Connected - Ready for Sensor-Only Session");
+              }
+              return;
+            }
+
+            if (parsed.type === "commandResult") {
+              if (parsed.result !== "OK") {
+                if (parsed.command === "stop") {
+                  pendingStopDownloadRef.current = false;
+                }
+                if (parsed.command === "start") {
+                  startProgressSeenRef.current = false;
+                }
+                commandPendingRef.current = null;
+                setCommandPending(null);
+                alert(`${parsed.command || "Controller"} failed: ${parsed.result}`);
+              }
+              return;
+            }
+
+            if (parsed.type === "commandQueued" && parsed.devices === 0) {
+              commandPendingRef.current = null;
+              setCommandPending(null);
+              alert("No ESP32 controller is connected to the backend.");
+              return;
+            }
             
-            if (parsed.accel && parsed.gyro && parsed.mag && 
-                parsed.sensorId && parsed.mac && parsed.moduleId) {
+            if (parsed.type === "sensorSample" && parsed.accel && parsed.gyro && parsed.mag &&
+                parsed.sensorId !== undefined && parsed.mac && parsed.moduleId) {
 
               const deviceId = `${parsed.moduleId}_${parsed.sensorId}_${parsed.mac}`;
-              const elapsedTime = Date.now() - syncStartTime;
+              const elapsedTime = Number(parsed.timestampUs) / 1000;
+
+              if (sensorSessionIdRef.current !== parsed.sessionId) {
+                sensorSessionIdRef.current = parsed.sessionId;
+                sensorSessionEpochRef.current = Date.now() - elapsedTime;
+              }
+              const wallTimestamp = (sensorSessionEpochRef.current || Date.now()) + elapsedTime;
 
               setAvailableDevices(prev => {
                 if (!prev.includes(deviceId)) {
@@ -607,7 +559,14 @@ const SensorPage = () => {
               const newEntry = {
                 ModuleID: parsed.moduleId,
                 SensorID: parsed.sensorId,
-                timestamp: syncStartTime + elapsedTime,
+                SessionID: parsed.sessionId,
+                HubID: parsed.hubId,
+                PortID: parsed.portId,
+                SampleCounter: parsed.sampleCounter,
+                SensorTimestampUs: parsed.timestampUs,
+                Accuracy: parsed.accuracy,
+                ValidityFlags: parsed.validityFlags,
+                timestamp: wallTimestamp,
                 elapsedTime: elapsedTime,
                 accelX: parsed.accel[0],
                 accelY: parsed.accel[1],
@@ -624,7 +583,7 @@ const SensorPage = () => {
 
               setAllData(prev => {
                 const oldData = prev[deviceId] || [];
-                const newData = [...oldData, newEntry];
+                const newData = [...oldData, newEntry].slice(-MAX_POINTS * 20);
                 return { ...prev, [deviceId]: newData };
               });
 
@@ -667,17 +626,21 @@ const SensorPage = () => {
               }
 
               // Store in recording data if recording is active
-              if (isRecording) {
-                setRecordingData(prev => ({
-                  ...prev,
-                  sensor: {
-                    ...prev.sensor,
-                    [deviceId]: [...(prev.sensor[deviceId] || []), newEntry]
-                  }
-                }));
+              if (isRecordingRef.current) {
+                setRecordingData(prev => {
+                  const next = {
+                    ...prev,
+                    sensor: {
+                      ...prev.sensor,
+                      [deviceId]: [...(prev.sensor[deviceId] || []), newEntry]
+                    }
+                  };
+                  recordingDataRef.current = next;
+                  return next;
+                });
               }
               
-              if (!selectedDevice || deviceId === selectedDevice) {
+              if (!selectedDeviceRef.current || deviceId === selectedDeviceRef.current) {
                 setLatest(newEntry);
               }
             }
@@ -722,14 +685,23 @@ const SensorPage = () => {
     if (sensorStreamReady && spirometerVerified) {
       setConnectionStatus("Ready - Sensor + Spirometer Verified");
     } else if (sensorStreamReady && !spirometerVerified) {
-      setConnectionStatus("Sensor Ready - Waiting for Spirometer");
+      setConnectionStatus("Sensor Ready - Spirometer Optional");
     } else if (!sensorStreamReady && spirometerVerified) {
       setConnectionStatus("Spirometer Ready - Waiting for Sensor");
+    } else if (controllerStatus) {
+      setConnectionStatus("Controller Connected - Ready for Sensor-Only Session");
     }
-  }, [sensorStreamReady, spirometerVerified, isRecording]);
+  }, [sensorStreamReady, spirometerVerified, isRecording, controllerStatus]);
 
   const currentData = (allData[selectedDevice] || []).slice(-MAX_POINTS);
   const currentSpirometerData = spirometerData.slice(-MAX_POINTS);
+  const latestSensorElapsedMs = Object.values(allData).reduce((latestElapsed, deviceData) => {
+    const lastEntry = deviceData[deviceData.length - 1];
+    return Math.max(latestElapsed, Number(lastEntry?.elapsedTime) || 0);
+  }, 0);
+  const sessionElapsedMs = spirometerData.length > 0
+    ? Number(spirometerData[spirometerData.length - 1]?.elapsedTime) || 0
+    : latestSensorElapsedMs;
 
   // Combined data for spirometer chart with sensor data
   const combinedChartData = currentData.map(sensorEntry => {
@@ -758,7 +730,7 @@ const SensorPage = () => {
         <header className="dashboard-intro">
           <p className="eyebrow">Live acquisition</p>
           <h1>Breathing motion monitor</h1>
-          <p>Pair the respiratory sensor stream with a spirometer and capture one synchronized session.</p>
+          <p>Record the respiratory sensor stream directly. Connect a spirometer only when synchronized airflow data is needed.</p>
         </header>
 
         <section className={statusBannerClass} aria-label={`Connection status: ${connectionStatus}`}>
@@ -775,20 +747,20 @@ const SensorPage = () => {
         <section className="control-card">
           <h2 className="control-card-title">Recording</h2>
           <div className="action-row">
-            <button type="button" className="btn btn--primary" onClick={startRecording} disabled={isRecording || !syncStartTime || !spirometerVerified || !sensorStreamReady}>
-              <span aria-hidden="true">●</span> Start
+            <button type="button" className="btn btn--primary" onClick={startRecording} disabled={isRecording || commandPending !== null || !controllerStatus}>
+              <span aria-hidden="true">●</span> Start sensor stream
             </button>
-            <button type="button" className="btn btn--danger" onClick={stopRecording} disabled={!isRecording}>
+            <button type="button" className="btn btn--danger" onClick={stopRecording} disabled={!isRecording || commandPending !== null}>
               <span aria-hidden="true">■</span> Stop
             </button>
           </div>
         </section>
 
         <section className="control-card">
-          <h2 className="control-card-title">Spirometer</h2>
+          <h2 className="control-card-title">Spirometer (optional)</h2>
           {!serialPort ? (
             <button type="button" className="btn btn--info btn--block" onClick={connectSerial} disabled={isRecording}>
-              <span aria-hidden="true">⌁</span> Connect serial device
+              <span aria-hidden="true">⌁</span> Connect optional spirometer
             </button>
           ) : (
             <button type="button" className="btn btn--danger btn--block" onClick={disconnectSerial} disabled={isRecording}>
@@ -816,9 +788,11 @@ const SensorPage = () => {
             <div className="metric-card"><strong>{availableDevices.length}</strong><span>Detected devices</span></div>
             <div className="metric-card"><strong>{spirometerData.length}</strong><span>Spirometer readings</span></div>
             <div className="metric-card"><strong>{Object.entries(allData).reduce((sum, [_, data]) => sum + data.length, 0)}</strong><span>Sensor data points</span></div>
-            <div className="metric-card"><strong>{spirometerData.length > 0 ? `${(spirometerData[spirometerData.length - 1]?.elapsedTime / 1000).toFixed(1)}s` : "0s"}</strong><span>Elapsed time</span></div>
+            <div className="metric-card"><strong>{`${(sessionElapsedMs / 1000).toFixed(1)}s`}</strong><span>Elapsed time</span></div>
             <div className="metric-card"><strong>{sensorStreamReady ? "Ready" : "Waiting"}</strong><span>Sensor stream</span></div>
-            <div className="metric-card"><strong>{spirometerVerified ? "Ready" : "Waiting"}</strong><span>Spirometer stream</span></div>
+            <div className="metric-card"><strong>{spirometerVerified ? "Ready" : "Optional"}</strong><span>Spirometer stream</span></div>
+            <div className="metric-card"><strong>{controllerStatus?.state || "Waiting"}</strong><span>ESP32 controller</span></div>
+            <div className="metric-card"><strong>{controllerStatus?.sensorsOnline ?? 0}</strong><span>Sensors online</span></div>
           </div>
         </section>
 
@@ -900,9 +874,9 @@ const SensorPage = () => {
               <div className="empty-state-icon" aria-hidden="true">⌁</div>
               <h3>Waiting for live data</h3>
               <p>
-                {!selectedDevice ? "Connect a sensor stream and spirometer to populate the live charts." :
+                {!selectedDevice ? "Start the sensor stream to populate the live charts. A spirometer is optional." :
                  isRecording ? "Recording is active. Incoming data will appear here." :
-                 "The selected device has not sent sensor or spirometer data yet."}
+                 "The selected device has not sent sensor data yet."}
               </p>
             </div>
           </div>

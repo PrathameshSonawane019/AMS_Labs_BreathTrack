@@ -247,6 +247,176 @@ static void bt_hub_delay_us(uint32_t delay_us)
     }
 }
 
+static bool bt_i2c_wait_scl_high(GPIO_TypeDef *gpio, uint16_t scl_pin)
+{
+    uint32_t waited_us;
+
+    for (waited_us = 0U; waited_us < 100U; ++waited_us) {
+        if (HAL_GPIO_ReadPin(gpio, scl_pin) == GPIO_PIN_SET) {
+            return true;
+        }
+        bt_hub_delay_us(1U);
+    }
+    return false;
+}
+
+static void bt_i2c_set(GPIO_TypeDef *gpio, uint16_t pin, bool high)
+{
+    HAL_GPIO_WritePin(gpio, pin, high ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+static bool bt_i2c_start(GPIO_TypeDef *gpio,
+                         uint16_t scl_pin,
+                         uint16_t sda_pin)
+{
+    bt_i2c_set(gpio, sda_pin, true);
+    bt_i2c_set(gpio, scl_pin, true);
+    bt_hub_delay_us(5U);
+    if (!bt_i2c_wait_scl_high(gpio, scl_pin) ||
+        (HAL_GPIO_ReadPin(gpio, sda_pin) != GPIO_PIN_SET)) {
+        return false;
+    }
+    bt_i2c_set(gpio, sda_pin, false);
+    bt_hub_delay_us(5U);
+    bt_i2c_set(gpio, scl_pin, false);
+    bt_hub_delay_us(5U);
+    return true;
+}
+
+static void bt_i2c_stop(GPIO_TypeDef *gpio,
+                        uint16_t scl_pin,
+                        uint16_t sda_pin)
+{
+    bt_i2c_set(gpio, sda_pin, false);
+    bt_hub_delay_us(5U);
+    bt_i2c_set(gpio, scl_pin, true);
+    (void)bt_i2c_wait_scl_high(gpio, scl_pin);
+    bt_hub_delay_us(5U);
+    bt_i2c_set(gpio, sda_pin, true);
+    bt_hub_delay_us(5U);
+}
+
+static bool bt_i2c_write_byte(GPIO_TypeDef *gpio,
+                              uint16_t scl_pin,
+                              uint16_t sda_pin,
+                              uint8_t value)
+{
+    uint8_t bit;
+    bool acknowledged;
+
+    for (bit = 0U; bit < 8U; ++bit) {
+        bt_i2c_set(gpio, sda_pin, (value & 0x80U) != 0U);
+        bt_hub_delay_us(3U);
+        bt_i2c_set(gpio, scl_pin, true);
+        if (!bt_i2c_wait_scl_high(gpio, scl_pin)) {
+            bt_i2c_set(gpio, scl_pin, false);
+            return false;
+        }
+        bt_hub_delay_us(5U);
+        bt_i2c_set(gpio, scl_pin, false);
+        bt_hub_delay_us(3U);
+        value <<= 1U;
+    }
+    bt_i2c_set(gpio, sda_pin, true);
+    bt_hub_delay_us(3U);
+    bt_i2c_set(gpio, scl_pin, true);
+    if (!bt_i2c_wait_scl_high(gpio, scl_pin)) {
+        bt_i2c_set(gpio, scl_pin, false);
+        return false;
+    }
+    bt_hub_delay_us(5U);
+    acknowledged = HAL_GPIO_ReadPin(gpio, sda_pin) == GPIO_PIN_RESET;
+    bt_i2c_set(gpio, scl_pin, false);
+    bt_hub_delay_us(3U);
+    return acknowledged;
+}
+
+static bool bt_i2c_probe_address(GPIO_TypeDef *gpio,
+                                 uint16_t scl_pin,
+                                 uint16_t sda_pin,
+                                 uint8_t address)
+{
+    bool acknowledged;
+
+    if (!bt_i2c_start(gpio, scl_pin, sda_pin)) {
+        return false;
+    }
+    acknowledged = bt_i2c_write_byte(gpio, scl_pin, sda_pin,
+                                     (uint8_t)(address << 1U));
+    bt_i2c_stop(gpio, scl_pin, sda_pin);
+    return acknowledged;
+}
+
+uint8_t bt_hub_uart_probe_i2c_mode(uint8_t port_id)
+{
+    static const uint8_t addresses[] = {0x4AU, 0x4BU, 0x28U, 0x29U};
+    UART_HandleTypeDef *uart = bt_uart_handle(port_id);
+    GPIO_TypeDef *gpio;
+    GPIO_InitTypeDef pins = {0};
+    uint16_t scl_pin;
+    uint16_t sda_pin;
+    uint32_t alternate;
+    uint8_t result = 0xFFU;
+    uint8_t index;
+
+    if (uart == NULL) {
+        return result;
+    }
+    if (port_id == 0U) {
+        gpio = GPIOB;
+        scl_pin = GPIO_PIN_6;
+        sda_pin = GPIO_PIN_7;
+        alternate = GPIO_AF0_USART1;
+    } else if (port_id == 1U) {
+        gpio = GPIOA;
+        scl_pin = GPIO_PIN_2;
+        sda_pin = GPIO_PIN_3;
+        alternate = GPIO_AF1_USART2;
+    } else {
+        gpio = GPIOB;
+        scl_pin = GPIO_PIN_10;
+        sda_pin = GPIO_PIN_11;
+        alternate = GPIO_AF4_USART3;
+    }
+
+    (void)HAL_UART_AbortReceive(uart);
+    __HAL_UART_DISABLE(uart);
+    bt_i2c_set(gpio, (uint16_t)(scl_pin | sda_pin), true);
+    pins.Pin = (uint32_t)scl_pin | sda_pin;
+    pins.Mode = GPIO_MODE_OUTPUT_OD;
+    pins.Pull = GPIO_NOPULL;
+    pins.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    HAL_GPIO_Init(gpio, &pins);
+    bt_hub_delay_us(20U);
+
+    if ((HAL_GPIO_ReadPin(gpio, scl_pin) != GPIO_PIN_SET) ||
+        (HAL_GPIO_ReadPin(gpio, sda_pin) != GPIO_PIN_SET)) {
+        result = 0xFEU;
+    } else {
+        for (index = 0U; index < sizeof(addresses); ++index) {
+            if (bt_i2c_probe_address(gpio, scl_pin, sda_pin,
+                                     addresses[index])) {
+                result = addresses[index];
+                break;
+            }
+        }
+    }
+
+    bt_i2c_set(gpio, (uint16_t)(scl_pin | sda_pin), true);
+    pins.Mode = GPIO_MODE_AF_PP;
+    pins.Alternate = alternate;
+    HAL_GPIO_Init(gpio, &pins);
+    uart->ErrorCode = HAL_UART_ERROR_NONE;
+    __HAL_UART_ENABLE(uart);
+    g_uart_dma_wraps[port_id] = 0U;
+    g_uart_rx_consumed[port_id] = 0U;
+    if (HAL_UART_Receive_DMA(uart, g_uart_rx_buffer[port_id],
+                             BT_BNO_UART_DMA_BUFFER_SIZE) == HAL_OK) {
+        __HAL_DMA_DISABLE_IT(uart->hdmarx, DMA_IT_HT);
+    }
+    return result;
+}
+
 bool bt_hub_uart_write(uint8_t port_id,
                        const uint8_t *bytes,
                        size_t length,

@@ -6,6 +6,20 @@
 #include <WiFi.h>
 #include <WebSocketsClient.h>
 
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
+
+#ifndef BT_LEGACY_WIFI_SSID
+#define BT_LEGACY_WIFI_SSID ""
+#endif
+#ifndef BT_LEGACY_WIFI_PASSWORD
+#define BT_LEGACY_WIFI_PASSWORD ""
+#endif
+#ifndef BT_LEGACY_WEBSOCKET_HOST
+#define BT_LEGACY_WEBSOCKET_HOST ""
+#endif
+
 // First PCA9548A I2C Multiplexer Configuration
 #define PCA9548A_ADDRESS_1 0x70  // First multiplexer address
 #define SDA_PIN_1 23              // First mux: Connected to D23
@@ -61,9 +75,9 @@ unsigned long totalReadTime = 0;
 unsigned long loopCycleTime = 0;
 
 // Network configuration
-const char* WIFI_SSID = "WLAN-NANI";
-const char* WIFI_PASSWORD = "NANI1993GRUNEWALD1993EMAS";
-const char* WEBSOCKET_HOST = "192.168.135.151";
+const char* WIFI_SSID = BT_LEGACY_WIFI_SSID;
+const char* WIFI_PASSWORD = BT_LEGACY_WIFI_PASSWORD;
+const char* WEBSOCKET_HOST = BT_LEGACY_WEBSOCKET_HOST;
 const uint16_t WEBSOCKET_PORT = 8000;
 const char* WEBSOCKET_PATH = "/ws/device";
 const char* MODULE_ID = "ESP32-BNO055";

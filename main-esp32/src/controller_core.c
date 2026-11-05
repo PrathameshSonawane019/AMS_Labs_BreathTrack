@@ -1039,9 +1039,9 @@ bool bt_controller_can_start(const bt_main_controller_t *controller,
                (controller->state == BT_CONTROLLER_DISCOVERING);
     hubs_ok = (controller->online_hub_mask & controller->required_hub_mask) ==
               controller->required_hub_mask;
-    configuration_ok =
-        (controller->configuration_valid_hub_mask &
-         controller->required_hub_mask) == controller->required_hub_mask;
+    configuration_ok = controller->commissioning_allow_unverified_configuration ||
+        ((controller->configuration_valid_hub_mask &
+          controller->required_hub_mask) == controller->required_hub_mask);
     if (!state_ok || !hubs_ok || !configuration_ok) {
         return false;
     }
@@ -1069,8 +1069,9 @@ bt_controller_result_t bt_controller_start_session(bt_main_controller_t *control
         controller->required_hub_mask) {
         return BT_CONTROLLER_E_HUBS_MISSING;
     }
-    if ((controller->configuration_valid_hub_mask &
-         controller->required_hub_mask) != controller->required_hub_mask) {
+    if (!controller->commissioning_allow_unverified_configuration &&
+        ((controller->configuration_valid_hub_mask &
+          controller->required_hub_mask) != controller->required_hub_mask)) {
         return BT_CONTROLLER_E_CONFIGURATION;
     }
     if (!allow_degraded &&
@@ -1100,6 +1101,15 @@ bt_controller_result_t bt_controller_start_session(bt_main_controller_t *control
         return BT_CONTROLLER_E_TRANSPORT;
     }
     return BT_CONTROLLER_OK;
+}
+
+void bt_controller_set_commissioning_mode(bt_main_controller_t *controller,
+                                          bool allow_unverified_configuration)
+{
+    if (controller != NULL) {
+        controller->commissioning_allow_unverified_configuration =
+            allow_unverified_configuration;
+    }
 }
 
 bt_controller_result_t bt_controller_stop_session(bt_main_controller_t *controller,

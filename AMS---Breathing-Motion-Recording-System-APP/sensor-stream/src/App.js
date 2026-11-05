@@ -5,6 +5,7 @@ import Login from "./login";
 import Register from "./Register";
 import PatientInfo from "./PatientInfo";
 import Navbar from "./Navbar";
+import WifiSetupPage from "./WifiSetupPage";
 
 function App() {
   const location = useLocation();
@@ -26,6 +27,8 @@ function App() {
         <Route path="/patientinfo" element={<PatientInfo />} />
 
         <Route path="/main" element={<SensorPage />} />
+
+        <Route path="/setup" element={<WifiSetupPage />} />
       </Routes>
     </>
   );

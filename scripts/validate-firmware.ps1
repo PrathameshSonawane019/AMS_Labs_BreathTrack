@@ -52,6 +52,11 @@ try {
         & (Join-Path $RepositoryRoot 'integration_tests\run_tests.ps1') `
             -Configuration $Configuration
     }
+    Invoke-CheckedStep 'Web telemetry decoder tests' {
+        python -m unittest discover `
+            -s (Join-Path $RepositoryRoot `
+                'AMS---Breathing-Motion-Recording-System-APP\tests') -v
+    }
 
     if (-not $SkipFirmwareBuilds) {
         $PlatformIO = Find-PlatformIO
@@ -66,6 +71,9 @@ try {
         }
         Invoke-CheckedStep 'ESP32 guarded Rev A hardware build' {
             & $PlatformIO run -d main-esp32 -e esp32dev_rev_a_hardware
+        }
+        Invoke-CheckedStep 'ESP32 one-hub web commissioning build' {
+            & $PlatformIO run -d main-esp32 -e esp32dev_one_hub_web
         }
     }
 

@@ -224,6 +224,51 @@ button { border: 0; }
 .patient-next h3 { margin: 0; font-size: 1rem; }
 .patient-next p { margin: 5px 0 0; color: rgba(255, 255, 255, 0.64); font-size: 0.82rem; }
 
+/* ESP32 Wi-Fi setup */
+.wifi-setup-container { max-width: 1180px; }
+.wifi-setup-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.wifi-setup-header > div:first-child { min-width: 0; }
+.setup-state { flex: 0 0 auto; padding: 11px 14px; display: inline-flex; align-items: center; gap: 9px; color: #6b2530; background: #fff0f3; border: 1px solid #f7d4da; border-radius: 999px; font-size: 0.78rem; font-weight: 800; }
+.setup-state--usb-connected, .setup-state--sending, .setup-state--credentials-saved, .setup-state--wifi-connected, .setup-state--complete { color: #075944; background: #e2f7ef; border-color: #bce9d7; }
+.wifi-setup-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.65fr); gap: 20px; align-items: start; }
+.setup-card { padding: 28px; background: rgba(255, 255, 255, 0.96); border: 1px solid var(--line); border-radius: 23px; box-shadow: var(--shadow-sm); }
+.setup-card h2 { margin: 0; font-size: 1.18rem; letter-spacing: -0.03em; }
+.setup-card p { color: var(--ink-500); }
+.setup-card-header { padding-bottom: 24px; display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--line); }
+.setup-card-header > div { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; }
+.setup-card-header h2 { align-self: end; }
+.setup-card-header p { grid-column: 2; margin: 5px 0 0; font-size: 0.82rem; line-height: 1.5; }
+.setup-step-number { width: 30px; height: 30px; display: inline-grid; place-items: center; color: white; background: var(--primary); border-radius: 10px; font-size: 0.76rem; font-weight: 850; }
+.setup-form { padding-top: 25px; display: grid; gap: 18px; }
+.setup-section-heading { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: start; }
+.setup-section-heading p { margin: 5px 0 0; font-size: 0.8rem; line-height: 1.5; }
+.setup-section-heading--server { margin-top: 8px; padding-top: 22px; border-top: 1px solid var(--line); }
+.setup-host-grid { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 14px; }
+.password-field { position: relative; }
+.password-field input { padding-right: 72px; }
+.password-field button { position: absolute; top: 6px; right: 6px; height: 36px; padding: 0 11px; color: var(--primary); background: var(--primary-soft); border-radius: 8px; cursor: pointer; font-size: 0.72rem; font-weight: 800; }
+.password-field button:disabled { opacity: 0.45; cursor: not-allowed; }
+.setup-alert { margin: 0; padding: 12px 14px; border-radius: 11px; font-size: 0.8rem; font-weight: 700; line-height: 1.45; }
+.setup-alert--error { color: #7a2030; background: #fff0f3; border: 1px solid #f7d4da; }
+.setup-alert--warning { margin-top: 18px; color: #704400; background: #fff6dc; border: 1px solid #f6dea5; }
+.setup-progress-card { position: sticky; top: 108px; }
+.setup-progress-card > .eyebrow { margin-bottom: 8px; }
+.setup-status-copy { min-height: 48px; margin: 9px 0 22px; font-size: 0.84rem; line-height: 1.55; }
+.setup-progress-list { margin: 0; padding: 0; display: grid; gap: 10px; list-style: none; }
+.setup-progress-list li { padding: 11px; display: grid; grid-template-columns: 32px 1fr; gap: 11px; align-items: center; color: var(--ink-500); background: var(--surface-soft); border: 1px solid transparent; border-radius: 12px; }
+.setup-progress-list li > span { width: 30px; height: 30px; display: grid; place-items: center; background: #e1e9eb; border-radius: 50%; font-size: 0.72rem; font-weight: 850; }
+.setup-progress-list li strong, .setup-progress-list li small { display: block; }
+.setup-progress-list li strong { color: var(--ink-700); font-size: 0.8rem; }
+.setup-progress-list li small { margin-top: 3px; font-size: 0.68rem; line-height: 1.35; }
+.setup-progress-list li.active { color: var(--primary); background: var(--surface-tint); border-color: #bce3df; }
+.setup-progress-list li.active > span, .setup-progress-list li.done > span { color: white; background: var(--primary); }
+.setup-progress-list li.done { color: #397164; }
+.device-reply { margin-top: 20px; overflow: hidden; background: var(--ink-950); border-radius: 13px; }
+.device-reply > div { padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; color: white; border-bottom: 1px solid rgba(255, 255, 255, 0.1); font-size: 0.72rem; }
+.device-reply > div span { color: #8fe4d9; font-weight: 800; }
+.device-reply pre { min-height: 84px; max-height: 180px; margin: 0; padding: 12px; overflow: auto; color: #bce9df; font: 0.68rem/1.55 Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.setup-monitor-link { margin-top: 18px; text-decoration: none; }
+
 /* Sensor dashboard */
 .sensor-page { width: min(1540px, 100%); min-height: calc(100vh - 87px); margin: 0 auto; padding: 22px; display: grid; grid-template-columns: minmax(290px, 340px) minmax(0, 1fr); gap: 20px; }
 .sensor-sidebar, .sensor-main { min-width: 0; }
@@ -272,6 +317,8 @@ button { border: 0; }
   .sensor-page { grid-template-columns: 1fr; }
   .sensor-sidebar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-intro, .status-banner { grid-column: 1 / -1; }
+  .wifi-setup-grid { grid-template-columns: 1fr; }
+  .setup-progress-card { position: static; }
 }
 
 @media (max-width: 700px) {
@@ -298,6 +345,9 @@ button { border: 0; }
   .sensor-main { padding: 14px; }
   .chart-section-header { align-items: flex-start; flex-direction: column; gap: 4px; }
   .chart-section-header span { max-width: 100%; }
+  .wifi-setup-header, .setup-card-header { align-items: stretch; flex-direction: column; }
+  .setup-card { padding: 20px; }
+  .setup-host-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

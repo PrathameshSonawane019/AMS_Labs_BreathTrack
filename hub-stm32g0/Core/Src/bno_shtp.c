@@ -18,8 +18,25 @@
 
 #define BT_BNO_REPORT_ADVERTISEMENT 0x00U
 #define BT_BNO_REPORT_BASE_TIMESTAMP 0xFBU
+#define BT_BNO_REPORT_COMMAND_RESPONSE 0xF1U
 #define BT_BNO_REPORT_SET_FEATURE 0xFDU
+#define BT_BNO_REPORT_GET_FEATURE 0xFEU
+#define BT_BNO_REPORT_GET_FEATURE_RESPONSE 0xFCU
 #define BT_BNO_EXECUTABLE_RESET 0x01U
+#define BT_BNO_COMMAND_INITIALIZE 0x04U
+#define BT_BNO_COMMAND_UNSOLICITED 0x80U
+#define BT_BNO_INITIALIZE_SYSTEM 0x01U
+
+#define BT_BNO_STARTUP_RESET_COMPLETE 0x01U
+#define BT_BNO_STARTUP_SH2_INITIALIZED 0x02U
+#define BT_BNO_STARTUP_ACCEL_VERIFIED 0x04U
+#define BT_BNO_STARTUP_GYRO_VERIFIED 0x08U
+#define BT_BNO_STARTUP_MAG_VERIFIED 0x10U
+#define BT_BNO_STARTUP_READY_MASK \
+    (BT_BNO_STARTUP_RESET_COMPLETE | BT_BNO_STARTUP_SH2_INITIALIZED)
+#define BT_BNO_STARTUP_FEATURES_MASK \
+    (BT_BNO_STARTUP_ACCEL_VERIFIED | BT_BNO_STARTUP_GYRO_VERIFIED | \
+     BT_BNO_STARTUP_MAG_VERIFIED)
 
 #define BT_BNO_ACCEL_INTERVAL_US 10000UL
 #define BT_BNO_GYRO_INTERVAL_US 10000UL
@@ -27,6 +44,8 @@
 #define BT_BNO_INITIAL_REPORT_TIMEOUT_MS 1000UL
 #define BT_BNO_PACKET_TIMEOUT_MS 200UL
 #define BT_BNO_QUERY_TIMEOUT_MS 100UL
+#define BT_BNO_READY_TIMEOUT_MS 1000UL
+#define BT_BNO_FEATURE_RESPONSE_TIMEOUT_MS 250UL
 #define BT_BNO_ADVERTISEMENT_TIMEOUT_MS 500UL
 #define BT_BNO_FIRST_RECOVERY_DELAY_MS 100UL
 #define BT_BNO_RESET_RECOVERY_DELAY_MS 500UL
@@ -49,6 +68,14 @@ static int32_t bt_read_i32(const uint8_t *bytes)
                            ((uint32_t)bytes[2] << 16U) |
                            ((uint32_t)bytes[3] << 24U);
     return (int32_t)value;
+}
+
+static uint32_t bt_read_u32(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] |
+           ((uint32_t)bytes[1] << 8U) |
+           ((uint32_t)bytes[2] << 16U) |
+           ((uint32_t)bytes[3] << 24U);
 }
 
 static void bt_write_u16(uint8_t *bytes, uint16_t value)
@@ -215,6 +242,24 @@ static bool bt_bno_report_descriptor(uint8_t report_id,
     return false;
 }
 
+static bool bt_bno_feature_descriptor(uint8_t report_id,
+                                      uint8_t *verified_flag)
+{
+    if (report_id == BT_BNO_REPORT_ACCELEROMETER) {
+        *verified_flag = BT_BNO_STARTUP_ACCEL_VERIFIED;
+        return true;
+    }
+    if (report_id == BT_BNO_REPORT_GYROSCOPE_CALIBRATED) {
+        *verified_flag = BT_BNO_STARTUP_GYRO_VERIFIED;
+        return true;
+    }
+    if (report_id == BT_BNO_REPORT_MAGNETIC_FIELD_CALIBRATED) {
+        *verified_flag = BT_BNO_STARTUP_MAG_VERIFIED;
+        return true;
+    }
+    return false;
+}
+
 static void bt_bno_decode_input(bt_bno_port_t *port,
                                 const uint8_t *cargo,
                                 uint16_t length,
@@ -291,12 +336,62 @@ static void bt_bno_decode_input(bt_bno_port_t *port,
     }
 }
 
+static void bt_bno_process_control(bt_bno_port_t *port,
+                                   const uint8_t *cargo,
+                                   uint16_t length)
+{
+    uint16_t offset = 0U;
+
+    while (offset < length) {
+        const uint16_t remaining = (uint16_t)(length - offset);
+        const uint8_t report_id = cargo[offset];
+
+        if (report_id == BT_BNO_REPORT_COMMAND_RESPONSE) {
+            if (remaining < 16U) {
+                bt_bno_parser_error(port);
+                return;
+            }
+            if ((cargo[offset + 2U] ==
+                 (BT_BNO_COMMAND_INITIALIZE | BT_BNO_COMMAND_UNSOLICITED)) &&
+                (cargo[offset + 6U] == BT_BNO_INITIALIZE_SYSTEM)) {
+                port->startup_flags |= BT_BNO_STARTUP_SH2_INITIALIZED;
+            }
+            offset = (uint16_t)(offset + 16U);
+        } else if (report_id == BT_BNO_REPORT_GET_FEATURE_RESPONSE) {
+            uint8_t verified_flag;
+            uint32_t reported_interval_us;
+
+            if (remaining < 17U) {
+                bt_bno_parser_error(port);
+                return;
+            }
+            if (bt_bno_feature_descriptor(cargo[offset + 1U],
+                                          &verified_flag)) {
+                reported_interval_us = bt_read_u32(&cargo[offset + 5U]);
+                /* SH-2 may quantize the requested period to the sensor's
+                 * supported base interval. A matching response with a
+                 * non-zero period proves that the feature is enabled; live
+                 * report freshness below verifies the resulting cadence. */
+                if (reported_interval_us != 0U) {
+                    port->startup_flags |= verified_flag;
+                } else {
+                    port->startup_flags &= (uint8_t)~verified_flag;
+                }
+            }
+            offset = (uint16_t)(offset + 17U);
+        } else {
+            /* Other valid SH-2 control reports are not needed for bring-up. */
+            return;
+        }
+    }
+}
+
 static void bt_bno_process_cargo(bt_bno_port_t *port,
-                                 uint8_t channel,
-                                 const uint8_t *cargo,
-                                 uint16_t length,
-                                 uint32_t reference_time_us,
-                                 uint32_t now_ms)
+                                  uint8_t channel,
+                                  const uint8_t *cargo,
+                                  uint16_t length,
+                                  uint32_t reference_time_us,
+                                  uint32_t now_ms)
 {
     if ((channel == BT_BNO_CHANNEL_COMMAND) && (length > 0U) &&
         (cargo[0] == BT_BNO_REPORT_ADVERTISEMENT)) {
@@ -313,10 +408,17 @@ static void bt_bno_process_cargo(bt_bno_port_t *port,
             port->initializing = true;
             memset(port->report_seen, 0, sizeof(port->report_seen));
         }
+        port->startup_flags = 0U;
         port->advertisement_seen = true;
-        port->state = BT_BNO_WAIT_ADVERTISEMENT;
+        port->state = BT_BNO_WAIT_READY;
         port->state_started_ms = now_ms;
         port->last_packet_ms = now_ms;
+    } else if ((channel == BT_BNO_CHANNEL_EXECUTABLE) &&
+               (length == 1U) &&
+               (cargo[0] == BT_BNO_EXECUTABLE_RESET)) {
+        port->startup_flags |= BT_BNO_STARTUP_RESET_COMPLETE;
+    } else if (channel == BT_BNO_CHANNEL_CONTROL) {
+        bt_bno_process_control(port, cargo, length);
     } else if (channel == BT_BNO_CHANNEL_INPUT_NORMAL) {
         bt_bno_decode_input(port, cargo, length, reference_time_us, now_ms);
     }
@@ -593,6 +695,47 @@ static bool bt_bno_send_shtp(bt_bno_port_t *port,
     return true;
 }
 
+bool bt_bno_port_request_software_reset(bt_bno_port_t *port,
+                                        uint32_t now_ms)
+{
+    uint8_t transfer[6];
+
+    if (port == NULL) {
+        return false;
+    }
+    transfer[0] = BT_BNO_UART_PROTOCOL_SHTP;
+    bt_write_u16(&transfer[1], 5U);
+    transfer[3] = BT_BNO_CHANNEL_EXECUTABLE;
+    transfer[4] = port->tx_sequence[BT_BNO_CHANNEL_EXECUTABLE]++;
+    transfer[5] = BT_BNO_EXECUTABLE_RESET;
+    if (!bt_bno_write_framed(port, transfer, sizeof(transfer))) {
+        --port->tx_sequence[BT_BNO_CHANNEL_EXECUTABLE];
+        return false;
+    }
+
+    ++port->reset_attempts;
+    memset(port->report_seen, 0, sizeof(port->report_seen));
+    memset(port->channel_seen, 0, sizeof(port->channel_seen));
+    memset(port->channel_expected_sequence, 0,
+           sizeof(port->channel_expected_sequence));
+    memset(port->tx_sequence, 0, sizeof(port->tx_sequence));
+    port->cargo_active = false;
+    port->tx_credit = 0U;
+    port->advertisement_seen = false;
+    port->startup_flags = 0U;
+    port->state = BT_BNO_WAIT_ADVERTISEMENT;
+    port->action = BT_BNO_ACTION_GET_ADVERTISEMENT;
+    port->state_started_ms = now_ms;
+    port->last_packet_ms = now_ms;
+    if (port->event_callback != NULL) {
+        port->event_callback(port->port_id,
+                             BT_CAN_EVENT_SENSOR_RESET_ATTEMPTED,
+                             (uint16_t)port->reset_attempts,
+                             port->callback_context);
+    }
+    return true;
+}
+
 static bool bt_bno_send_feature(bt_bno_port_t *port,
                                 uint8_t report_id,
                                 uint32_t interval_us)
@@ -602,6 +745,14 @@ static bool bt_bno_send_feature(bt_bno_port_t *port,
     payload[0] = BT_BNO_REPORT_SET_FEATURE;
     payload[1] = report_id;
     bt_write_u32(&payload[5], interval_us);
+    return bt_bno_send_shtp(port, BT_BNO_CHANNEL_CONTROL,
+                            payload, sizeof(payload));
+}
+
+static bool bt_bno_send_get_feature(bt_bno_port_t *port, uint8_t report_id)
+{
+    const uint8_t payload[2] = {BT_BNO_REPORT_GET_FEATURE, report_id};
+
     return bt_bno_send_shtp(port, BT_BNO_CHANNEL_CONTROL,
                             payload, sizeof(payload));
 }
@@ -625,9 +776,18 @@ static bool bt_bno_perform_action(bt_bno_port_t *port, uint32_t now_ms)
             sent = bt_bno_send_feature(port, BT_BNO_REPORT_ACCELEROMETER,
                                        BT_BNO_ACCEL_INTERVAL_US);
             if (sent) {
-                port->action = BT_BNO_ACTION_SET_GYRO;
+                port->startup_flags &= (uint8_t)(
+                    UINT8_MAX ^ BT_BNO_STARTUP_ACCEL_VERIFIED);
+                port->action = BT_BNO_ACTION_VERIFY_ACCEL;
                 port->state = BT_BNO_NEED_BUFFER_QUERY;
                 port->next_action_ms = now_ms + 10U;
+            }
+            break;
+        case BT_BNO_ACTION_VERIFY_ACCEL:
+            sent = bt_bno_send_get_feature(port,
+                                           BT_BNO_REPORT_ACCELEROMETER);
+            if (sent) {
+                port->state = BT_BNO_WAIT_FEATURE_RESPONSE;
             }
             break;
         case BT_BNO_ACTION_SET_GYRO:
@@ -635,9 +795,18 @@ static bool bt_bno_perform_action(bt_bno_port_t *port, uint32_t now_ms)
                                        BT_BNO_REPORT_GYROSCOPE_CALIBRATED,
                                        BT_BNO_GYRO_INTERVAL_US);
             if (sent) {
-                port->action = BT_BNO_ACTION_SET_MAG;
+                port->startup_flags &= (uint8_t)(
+                    UINT8_MAX ^ BT_BNO_STARTUP_GYRO_VERIFIED);
+                port->action = BT_BNO_ACTION_VERIFY_GYRO;
                 port->state = BT_BNO_NEED_BUFFER_QUERY;
                 port->next_action_ms = now_ms + 10U;
+            }
+            break;
+        case BT_BNO_ACTION_VERIFY_GYRO:
+            sent = bt_bno_send_get_feature(
+                port, BT_BNO_REPORT_GYROSCOPE_CALIBRATED);
+            if (sent) {
+                port->state = BT_BNO_WAIT_FEATURE_RESPONSE;
             }
             break;
         case BT_BNO_ACTION_SET_MAG:
@@ -645,28 +814,23 @@ static bool bt_bno_perform_action(bt_bno_port_t *port, uint32_t now_ms)
                                        BT_BNO_REPORT_MAGNETIC_FIELD_CALIBRATED,
                                        BT_BNO_MAG_INTERVAL_US);
             if (sent) {
+                port->startup_flags &= (uint8_t)(
+                    UINT8_MAX ^ BT_BNO_STARTUP_MAG_VERIFIED);
+                port->action = BT_BNO_ACTION_VERIFY_MAG;
+                port->state = BT_BNO_NEED_BUFFER_QUERY;
+                port->next_action_ms = now_ms + 10U;
+            }
+            break;
+        case BT_BNO_ACTION_VERIFY_MAG:
+            sent = bt_bno_send_get_feature(
+                port, BT_BNO_REPORT_MAGNETIC_FIELD_CALIBRATED);
+            if (sent) {
                 memset(port->report_seen, 0, sizeof(port->report_seen));
-                port->state = BT_BNO_WAIT_REPORTS;
+                port->state = BT_BNO_WAIT_FEATURE_RESPONSE;
             }
             break;
         case BT_BNO_ACTION_SOFTWARE_RESET: {
-            const uint8_t reset = BT_BNO_EXECUTABLE_RESET;
-            sent = bt_bno_send_shtp(port, BT_BNO_CHANNEL_EXECUTABLE,
-                                    &reset, sizeof(reset));
-            if (sent) {
-                ++port->reset_attempts;
-                memset(port->report_seen, 0, sizeof(port->report_seen));
-                memset(port->channel_seen, 0, sizeof(port->channel_seen));
-                port->advertisement_seen = false;
-                port->state = BT_BNO_WAIT_ADVERTISEMENT;
-                port->action = BT_BNO_ACTION_GET_ADVERTISEMENT;
-                if (port->event_callback != NULL) {
-                    port->event_callback(port->port_id,
-                                         BT_CAN_EVENT_SENSOR_RESET_ATTEMPTED,
-                                         (uint16_t)port->reset_attempts,
-                                         port->callback_context);
-                }
-            }
+            sent = bt_bno_port_request_software_reset(port, now_ms);
             break;
         }
         default:
@@ -709,6 +873,11 @@ static uint16_t bt_bno_stale_slots(const bt_bno_port_t *port, uint32_t now_ms)
 
 static void bt_bno_enter_recovery(bt_bno_port_t *port, uint32_t now_ms)
 {
+    const bool transport_ready =
+        port->advertisement_seen &&
+        ((port->startup_flags & BT_BNO_STARTUP_READY_MASK) ==
+         BT_BNO_STARTUP_READY_MASK);
+
     if (!port->stale) {
         port->outage_started_ms = now_ms;
         if (port->event_callback != NULL) {
@@ -724,9 +893,14 @@ static void bt_bno_enter_recovery(bt_bno_port_t *port, uint32_t now_ms)
     if (port->recovery_stage < 2U) {
         ++port->recovery_stage;
     }
+    if (!transport_ready) {
+        port->recovery_stage = 2U;
+    }
     port->state = BT_BNO_BACKOFF;
     port->last_packet_ms = now_ms;
     if (port->recovery_stage == 1U) {
+        port->startup_flags &= (uint8_t)(
+            UINT8_MAX ^ BT_BNO_STARTUP_FEATURES_MASK);
         port->action = BT_BNO_ACTION_SET_ACCEL;
         port->next_action_ms = now_ms + BT_BNO_FIRST_RECOVERY_DELAY_MS;
     } else {
@@ -767,6 +941,9 @@ void bt_bno_port_tick(bt_bno_port_t *port,
         return;
     }
 
+    if (!configuration_allowed) {
+        return;
+    }
     if (port->online && !fresh) {
         bt_bno_enter_recovery(port, now_ms);
         return;
@@ -777,21 +954,29 @@ void bt_bno_port_tick(bt_bno_port_t *port,
         bt_bno_enter_recovery(port, now_ms);
         return;
     }
-    if (!configuration_allowed) {
-        return;
-    }
 
     switch (port->state) {
         case BT_BNO_WAIT_ADVERTISEMENT:
             if (port->advertisement_seen) {
+                port->state = BT_BNO_WAIT_READY;
+                port->state_started_ms = now_ms;
+            } else if ((uint32_t)(now_ms - port->state_started_ms) >
+                       BT_BNO_ADVERTISEMENT_TIMEOUT_MS) {
+                bt_bno_enter_recovery(port, now_ms);
+            }
+            break;
+        case BT_BNO_WAIT_READY:
+            if (port->advertisement_seen &&
+                ((port->startup_flags & BT_BNO_STARTUP_READY_MASK) ==
+                 BT_BNO_STARTUP_READY_MASK)) {
+                port->startup_flags &= (uint8_t)(
+                    UINT8_MAX ^ BT_BNO_STARTUP_FEATURES_MASK);
                 port->action = BT_BNO_ACTION_SET_ACCEL;
                 port->state = BT_BNO_NEED_BUFFER_QUERY;
                 port->next_action_ms = now_ms;
             } else if ((uint32_t)(now_ms - port->state_started_ms) >
-                       BT_BNO_ADVERTISEMENT_TIMEOUT_MS) {
-                port->action = BT_BNO_ACTION_GET_ADVERTISEMENT;
-                port->state = BT_BNO_NEED_BUFFER_QUERY;
-                port->next_action_ms = now_ms;
+                       BT_BNO_READY_TIMEOUT_MS) {
+                bt_bno_enter_recovery(port, now_ms);
             }
             break;
         case BT_BNO_NEED_BUFFER_QUERY:
@@ -816,6 +1001,36 @@ void bt_bno_port_tick(bt_bno_port_t *port,
                 port->next_action_ms = now_ms + 10U;
             }
             break;
+        case BT_BNO_WAIT_FEATURE_RESPONSE: {
+            uint8_t verified_flag = 0U;
+            bt_bno_action_t next_action = BT_BNO_ACTION_SET_ACCEL;
+
+            if (port->action == BT_BNO_ACTION_VERIFY_ACCEL) {
+                verified_flag = BT_BNO_STARTUP_ACCEL_VERIFIED;
+                next_action = BT_BNO_ACTION_SET_GYRO;
+            } else if (port->action == BT_BNO_ACTION_VERIFY_GYRO) {
+                verified_flag = BT_BNO_STARTUP_GYRO_VERIFIED;
+                next_action = BT_BNO_ACTION_SET_MAG;
+            } else if (port->action == BT_BNO_ACTION_VERIFY_MAG) {
+                verified_flag = BT_BNO_STARTUP_MAG_VERIFIED;
+            }
+
+            if ((verified_flag != 0U) &&
+                ((port->startup_flags & verified_flag) != 0U)) {
+                if (port->action == BT_BNO_ACTION_VERIFY_MAG) {
+                    port->state = BT_BNO_WAIT_REPORTS;
+                    port->state_started_ms = now_ms;
+                } else {
+                    port->action = next_action;
+                    port->state = BT_BNO_NEED_BUFFER_QUERY;
+                    port->next_action_ms = now_ms + 10U;
+                }
+            } else if ((uint32_t)(now_ms - port->state_started_ms) >
+                       BT_BNO_FEATURE_RESPONSE_TIMEOUT_MS) {
+                bt_bno_enter_recovery(port, now_ms);
+            }
+            break;
+        }
         case BT_BNO_WAIT_REPORTS:
             if ((uint32_t)(now_ms - port->state_started_ms) >
                 BT_BNO_INITIAL_REPORT_TIMEOUT_MS) {
@@ -830,8 +1045,15 @@ void bt_bno_port_tick(bt_bno_port_t *port,
             break;
         case BT_BNO_BACKOFF:
             if ((int32_t)(now_ms - port->next_action_ms) >= 0) {
-                port->state = BT_BNO_NEED_BUFFER_QUERY;
-                port->next_action_ms = now_ms;
+                if (port->action == BT_BNO_ACTION_SOFTWARE_RESET) {
+                    if (!bt_bno_port_request_software_reset(port, now_ms)) {
+                        port->next_action_ms =
+                            now_ms + BT_BNO_RESET_RECOVERY_DELAY_MS;
+                    }
+                } else {
+                    port->state = BT_BNO_NEED_BUFFER_QUERY;
+                    port->next_action_ms = now_ms;
+                }
             }
             break;
         default:
@@ -868,6 +1090,8 @@ bool bt_bno_port_configuration_complete(const bt_bno_port_t *port)
     if (port == NULL) {
         return false;
     }
-    return (port->state == BT_BNO_WAIT_REPORTS) ||
-           (port->state == BT_BNO_ONLINE);
+    return (((port->startup_flags & BT_BNO_STARTUP_FEATURES_MASK) ==
+             BT_BNO_STARTUP_FEATURES_MASK) &&
+            ((port->state == BT_BNO_WAIT_REPORTS) ||
+             (port->state == BT_BNO_ONLINE)));
 }

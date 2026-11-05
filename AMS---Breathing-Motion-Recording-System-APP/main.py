@@ -6,9 +6,10 @@ import struct
 from typing import Dict, List, Optional
 import json
 import time
-import asyncio
 import os
 import re
+
+from telemetry_protocol import TelemetryProtocolError, decode_sample_batch
 
 # -------------------- LOAD ENV --------------------
 from dotenv import load_dotenv
@@ -34,6 +35,7 @@ app.add_middleware(
 
 # Store latest sensor data and connected clients
 latest_sensor_data: Dict[str, dict] = {}
+last_viewer_broadcast: Dict[str, float] = {}
 # active_connections: device_id -> websocket
 active_connections: Dict[str, WebSocket] = {}
 
@@ -56,7 +58,7 @@ class ConnectionManager:
                 print(f"❌ Disconnected: {device_id} (remaining: {len(self.active_connections)})")
                 break
 
-    async def send_to_viewers(self, message: str):
+    async def send_to_viewers(self, message: str) -> int:
         """
         Send message to all viewer connections (keys starting with 'viewer_').
         Removes any disconnected viewers automatically.
@@ -78,7 +80,22 @@ class ConnectionManager:
                 del self.active_connections[d]
                 print(f"Removed disconnected viewer {d}")
 
-        print(f"➡️ Broadcasted message to {count_sent} viewer(s)")
+        return count_sent
+
+    async def send_to_devices(self, message: str) -> int:
+        disconnected = []
+        count_sent = 0
+        for client_id, ws in list(self.active_connections.items()):
+            if client_id.startswith("device_"):
+                try:
+                    await ws.send_text(message)
+                    count_sent += 1
+                except Exception as e:
+                    print(f"Error sending to device {client_id}: {e}")
+                    disconnected.append(client_id)
+        for device_id in disconnected:
+            self.active_connections.pop(device_id, None)
+        return count_sent
 
 manager = ConnectionManager(active_connections)
 
@@ -121,11 +138,30 @@ async def websocket_endpoint(websocket: WebSocket):
             except Exception:
                 pass
 
-        # Keep connection alive with a simple periodic sleep - do NOT block on receive_text()
-        # The server will push sensor updates via manager.send_to_viewers()
+        # Keep receiving browser control messages while sensor updates are
+        # independently pushed by manager.send_to_viewers().
         while True:
-            # if the socket is closed by client, sending a ping or sleeping will raise on send attempts later
-            await asyncio.sleep(30)
+            command_text = await websocket.receive_text()
+            try:
+                command = json.loads(command_text)
+            except json.JSONDecodeError:
+                continue
+            if (command.get("type") != "command" or
+                    command.get("command") not in {"start", "stop"}):
+                continue
+            outbound = {
+                "type": "command",
+                "command": command["command"],
+                "allowDegraded": bool(command.get("allowDegraded", False)),
+            }
+            device_count = await manager.send_to_devices(
+                json.dumps(outbound, separators=(",", ":"))
+            )
+            await websocket.send_text(json.dumps({
+                "type": "commandQueued",
+                "command": command["command"],
+                "devices": device_count,
+            }))
 
     except WebSocketDisconnect:
         manager.disconnect(websocket)
@@ -146,7 +182,6 @@ async def websocket_device_endpoint(websocket: WebSocket):
     # Store device info from handshake
     module_id = "ESP32-BNO055"
     mac = "unknown"
-
     try:
         while True:
             # Receive data from ESP32
@@ -161,18 +196,43 @@ async def websocket_device_endpoint(websocket: WebSocket):
                         module_id = json_data.get('module', 'ESP32-BNO055')
                         mac = json_data.get('mac', 'unknown')
                         print(f"[WS] Handshake from {module_id}, MAC: {mac}")
+                        manager.register_device(f"device_{mac}", websocket)
                         # Send acknowledgment
                         await websocket.send_text(json.dumps({
                             "type": "ack",
                             "status": "connected",
                             "timestamp": int(time.time() * 1000)
                         }))
+                    elif json_data.get('type') in {'controllerStatus', 'commandResult'}:
+                        json_data['moduleId'] = module_id
+                        json_data['mac'] = mac
+                        await manager.send_to_viewers(json.dumps(json_data))
                 except json.JSONDecodeError:
                     pass
 
             # Handle binary messages (sensor data)
             elif 'bytes' in data:
                 binary_data = data['bytes']
+
+                if binary_data.startswith(b"BTWS"):
+                    try:
+                        batch = decode_sample_batch(binary_data)
+                        newest_by_sensor = {}
+                        for sensor_data in batch["samples"]:
+                            sensor_data["moduleId"] = module_id
+                            sensor_data["mac"] = mac
+                            device_key = f"{module_id}_{sensor_data['globalSensorId']}_{mac}"
+                            latest_sensor_data[device_key] = sensor_data
+                            newest_by_sensor[device_key] = sensor_data
+
+                        now_monotonic = time.monotonic()
+                        for device_key, sensor_data in newest_by_sensor.items():
+                            if now_monotonic - last_viewer_broadcast.get(device_key, 0.0) >= 0.05:
+                                last_viewer_broadcast[device_key] = now_monotonic
+                                await manager.send_to_viewers(json.dumps(sensor_data))
+                    except TelemetryProtocolError as e:
+                        print(f"⚠️ Invalid BreathTrack telemetry: {e}")
+                    continue
 
                 # Parse: [channel(1 byte)] + [9 floats(36 bytes)] = 37 bytes
                 if len(binary_data) == 37:
@@ -215,6 +275,8 @@ async def websocket_device_endpoint(websocket: WebSocket):
         print(f"[-] ESP32 device disconnected: {client_info}")
     except Exception as e:
         print(f"[ERROR] Device WebSocket error: {e}")
+    finally:
+        manager.disconnect(websocket)
 
 @app.post("/data")
 async def receive_binary(request: Request):
@@ -227,7 +289,6 @@ async def receive_binary(request: Request):
 
     Broadcasts to viewers via WebSocket.
     """
-    db = SessionLocal()
     try:
         module_id = request.headers.get("Module-ID", "unknown")
         sensor_id = request.headers.get("Sensor-ID", "unknown")
@@ -279,10 +340,8 @@ async def receive_binary(request: Request):
     except Exception as e:
         print(f"❌ Error processing HTTP data: {e}")
         return {"status": "error", "msg": str(e)}
-    finally:
-        db.close()
-    
-    
+
+
 # ----------------------- ✅ Database Setup -----------------------
 from sqlalchemy import (
     create_engine, Column, Integer, Float, String,
