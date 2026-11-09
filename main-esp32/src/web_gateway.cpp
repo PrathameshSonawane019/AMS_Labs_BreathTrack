@@ -77,6 +77,8 @@ static uint32_t s_last_wifi_attempt_ms;
 static uint32_t s_last_status_ms;
 static portMUX_TYPE s_status_lock = portMUX_INITIALIZER_UNLOCKED;
 static bt_web_status_t s_status;
+static portMUX_TYPE s_network_lock = portMUX_INITIALIZER_UNLOCKED;
+static bt_network_status_t s_network_status;
 static char s_wifi_ssid[BT_WEB_WIFI_SSID_SIZE];
 static char s_wifi_password[BT_WEB_WIFI_PASSWORD_SIZE];
 static char s_websocket_host[BT_WEB_HOST_SIZE];
@@ -369,6 +371,42 @@ static void bt_send_status(uint32_t now_ms)
     s_web_socket.sendTXT(message);
 }
 
+static void bt_publish_network_status(bool wifi_configured, bool server_configured)
+{
+    static uint32_t last_publish_ms = 0U;
+    const uint32_t now_ms = millis();
+    if ((last_publish_ms != 0U) &&
+        ((uint32_t)(now_ms - last_publish_ms) < 250U)) {
+        return;
+    }
+    last_publish_ms = now_ms;
+    bt_network_status_t status = {};
+    status.updated_ms = now_ms;
+    status.valid = true;
+    status.wifi_configured = wifi_configured;
+    status.server_configured = server_configured;
+    status.wifi_connected = WiFi.status() == WL_CONNECTED;
+    status.server_connected = status.wifi_connected && s_web_socket_connected;
+    if (status.wifi_connected) {
+        bt_copy_string(status.ip_address, sizeof(status.ip_address),
+                       WiFi.localIP().toString().c_str());
+    }
+    bt_network_status_validate(&status, now_ms);
+    portENTER_CRITICAL(&s_network_lock);
+    s_network_status = status;
+    portEXIT_CRITICAL(&s_network_lock);
+}
+
+bool bt_web_gateway_network_snapshot(bt_network_status_t *status)
+{
+    if (status == nullptr) { return false; }
+    portENTER_CRITICAL(&s_network_lock);
+    *status = s_network_status;
+    portEXIT_CRITICAL(&s_network_lock);
+    bt_network_status_validate(status, millis());
+    return status->valid;
+}
+
 static void bt_network_task(void *)
 {
     char wifi_ssid[BT_WEB_WIFI_SSID_SIZE] = {};
@@ -387,8 +425,10 @@ static void bt_network_task(void *)
             WiFi.disconnect();
             s_last_wifi_attempt_ms = 0U;
         }
-        if (!bt_copy_configuration(wifi_ssid, wifi_password,
-                                   websocket_host, &websocket_port)) {
+        (void)bt_copy_configuration(wifi_ssid, wifi_password,
+                                    websocket_host, &websocket_port);
+        if (wifi_ssid[0] == '\0') {
+            bt_publish_network_status(false, websocket_host[0] != '\0');
             vTaskDelay(pdMS_TO_TICKS(250U));
             continue;
         }
@@ -403,7 +443,7 @@ static void bt_network_task(void *)
                 WiFi.begin(wifi_ssid, wifi_password);
                 Serial.printf("Connecting to Wi-Fi SSID '%s'...\n", wifi_ssid);
             }
-        } else {
+        } else if (websocket_host[0] != '\0') {
             if (!s_web_socket_started) {
                 s_web_socket.begin(websocket_host, websocket_port,
                                    "/ws/device");
@@ -421,6 +461,7 @@ static void bt_network_task(void *)
                 bt_send_sample_batch();
             }
         }
+        bt_publish_network_status(true, websocket_host[0] != '\0');
         vTaskDelay(pdMS_TO_TICKS(2U));
     }
 }

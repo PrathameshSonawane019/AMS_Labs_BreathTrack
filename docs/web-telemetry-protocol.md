@@ -34,8 +34,22 @@ the wire.
 The backend validates the exact frame length, identity relationship
 `global_sensor_id == hub_id * 3 + port_id`, accuracy and validity flags. It
 preserves raw values and timestamps, converts units for the React charts, and
-decimates viewer broadcasts to at most 20 Hz per sensor. Live v2 values remain
-in memory and are not written to the database.
+relays every decoded record to viewers. Live v2 values remain in memory and
+are not written to the database.
+
+## Backend-to-viewer batches
+
+The `/ws` viewer receives JSON `sensorBatch` messages containing `sessionId`,
+`batchSequence`, `moduleId`, `mac`, and a `samples` array. Every record from the
+ESP32 batch is retained, including multiple records from the same sensor.
+Viewers must process the whole array. The current browser also accepts the
+previous individual `sensorSample` messages.
+
+Initial latest-sample previews carry `cached: true`; these populate chart
+previews without increasing live counts or recorded sample totals. Recording
+and CSV export retain every received non-duplicate sample. Only chart points
+are selected at 20 Hz; UI snapshots refresh at 10 Hz. Stop waits for a terminal
+controller state with `queueDepth == 0` before exporting the final samples.
 
 ## Control messages
 

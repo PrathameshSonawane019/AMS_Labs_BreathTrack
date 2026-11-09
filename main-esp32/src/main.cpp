@@ -11,7 +11,9 @@
 #include "breathtrack_can.h"
 #include "controller_core.h"
 #include "main_status.h"
+#include "live_health.h"
 #include "sample_store.h"
+#include "status_display.h"
 #include "twai_receiver.h"
 #include "web_gateway.h"
 
@@ -31,6 +33,9 @@
 volatile bt_main_status_t g_bt_main_status = {};
 
 static bt_main_controller_t s_controller;
+static bt_live_health_t s_live_health;
+static bt_live_health_snapshot_t s_live_snapshot;
+static uint32_t s_last_display_publish_ms = 0U;
 static bool s_transport_ready = false;
 static uint32_t s_next_session_id = 1U;
 static uint32_t s_last_status_print_ms = 0U;
@@ -92,6 +97,7 @@ static bool controller_transmit(const bt_can_frame_t *frame, void *)
 
 static void controller_sample(const bt_sensor_sample_t *sample, void *)
 {
+    bt_live_health_note_sample(&s_live_health, sample, s_controller.session_id, millis());
     bt_sample_store_publish(sample);
     (void)bt_web_gateway_publish_sample(sample, s_controller.session_id);
     ++g_bt_main_status.samples_emitted;
@@ -104,6 +110,7 @@ static void controller_event(uint8_t hub_id,
                              void *)
 {
     ++g_bt_main_status.events_received;
+    bt_live_health_note_event(&s_live_health, hub_id, event, millis());
     Serial.printf("EVENT hub=%u code=%u port=%u severity=%u value=%u flags=0x%02X\n",
                   hub_id, event->event_code, event->port_id, event->severity,
                   event->value, event->flags);
@@ -146,15 +153,21 @@ static void update_debug_status(void)
 static void print_status(void)
 {
     const bt_controller_diagnostics_t &diagnostics = s_controller.diagnostics;
+    bt_live_health_snapshot(&s_live_health, &s_controller,
+                            g_bt_main_status.state == BT_MAIN_TWAI_RUNNING,
+                            millis(), &s_live_snapshot);
 
     Serial.printf(
-        "CTRL state=%s hubs=0x%02X/0x%02X cfg=0x%02X sensors=%u/12 session=%lu degraded=%u "
+        "CTRL state=%s hubs=0x%02X/0x%02X cfg=0x%02X sensors=%u/%u data=%u/%u session=%lu degraded=%u "
         "rx=%lu samples=%lu invalid=%lu gaps=%lu txfail=%lu busoff=%lu\n",
         bt_controller_state_name(s_controller.state),
         s_controller.online_hub_mask,
         s_controller.required_hub_mask,
         s_controller.configuration_valid_hub_mask,
-        s_controller.sensors_online,
+        s_live_snapshot.sensors_online,
+        s_live_snapshot.sensors_expected,
+        s_live_snapshot.sensors_receiving,
+        s_live_snapshot.sensors_expected,
         static_cast<unsigned long>(s_controller.session_id),
         s_controller.session_degraded ? 1U : 0U,
         static_cast<unsigned long>(diagnostics.frames_received),
@@ -170,14 +183,60 @@ static void print_status(void)
         static_cast<unsigned long>(g_bt_main_status.web_batches_sent),
         static_cast<unsigned long>(g_bt_main_status.web_sample_queue_drops),
         static_cast<unsigned long>(g_bt_main_status.web_send_failures));
+    Serial.printf("OLED ready=%u updates=%lu errors=%lu page=%u CANrx=%lu/s\n",
+                  g_bt_main_status.display_ready,
+                  static_cast<unsigned long>(g_bt_main_status.display_updates),
+                  static_cast<unsigned long>(g_bt_main_status.display_errors),
+                  g_bt_main_status.display_page,
+                  static_cast<unsigned long>(g_bt_main_status.display_rx_rate));
+    bt_network_status_t network = {};
+    (void)bt_web_gateway_network_snapshot(&network);
+    Serial.printf("NET wifi=%s server=%s ip=%s\n",
+                  bt_network_wifi_label(&network), bt_network_server_label(&network),
+                  network.ip_address[0] ? network.ip_address : "-");
+}
+
+static void print_sensor_details(void)
+{
+    static const char *connectors[] = {"J4", "J5", "J6"};
+    bt_live_health_snapshot(&s_live_health, &s_controller,
+                            g_bt_main_status.state == BT_MAIN_TWAI_RUNNING,
+                            millis(), &s_live_snapshot);
+    for (uint8_t hub = 0U; hub < BT_CAN_HUB_COUNT; ++hub) {
+        if ((s_live_snapshot.required_hub_mask & (1U << hub)) == 0U) { continue; }
+        for (uint8_t port = 0U; port < BT_CAN_PORT_COUNT; ++port) {
+            const uint8_t id = hub * BT_CAN_PORT_COUNT + port;
+            const uint16_t bit = static_cast<uint16_t>(1U << id);
+            char resets[12] = "?";
+            char parser[6] = "?";
+            if ((s_live_snapshot.reset_known_mask & bit) != 0U) {
+                std::snprintf(resets, sizeof(resets), "%s%u",
+                              (s_live_snapshot.reset_low_only_mask & bit) ? "~" : "",
+                              s_live_snapshot.sensor_reset_count[id]);
+            }
+            if ((s_live_snapshot.parser_known_mask & bit) != 0U) {
+                std::snprintf(parser, sizeof(parser), "%u",
+                              s_live_snapshot.sensor_parser_error_low[id]);
+            }
+            Serial.printf("SENSOR hub=%u id=%u connector=%s state=%s rate=%u/s R=%s P=%s\n",
+                          hub + 1U, hub, connectors[port],
+                          bt_live_sensor_state_name(s_live_snapshot.sensor_state[id]),
+                          s_live_snapshot.sensor_rate[id], resets, parser);
+        }
+    }
 }
 
 static void print_help(void)
 {
+    bt_live_health_snapshot(&s_live_health, &s_controller, false,
+                            millis(), &s_live_snapshot);
     Serial.println("Commands:");
     Serial.println("  status          show controller health and counters");
-    Serial.println("  start           require all 4 hubs and all 12 sensors");
-    Serial.println("  start degraded  allow missing sensors, but still require 4 hubs");
+    Serial.println("  sensors         show each connector's live/recovery state, R resets, P parser errors");
+    Serial.printf("  start           require %u selected hubs and %u sensors\n",
+                  s_live_snapshot.hubs_expected, s_live_snapshot.sensors_expected);
+    Serial.printf("  start degraded  allow missing sensors, require %u selected hubs\n",
+                  s_live_snapshot.hubs_expected);
     Serial.println("  stop            drain and stop the active session");
     Serial.println("  wifi <ssid>|<password>  save Wi-Fi credentials to NVS");
     Serial.println("  server <host> [port]    save backend address to NVS");
@@ -189,6 +248,8 @@ static void execute_serial_command(const char *command)
 {
     if (std::strcmp(command, "status") == 0) {
         print_status();
+    } else if (std::strcmp(command, "sensors") == 0) {
+        print_sensor_details();
     } else if ((std::strcmp(command, "start") == 0) ||
                (std::strcmp(command, "start degraded") == 0)) {
         const bool degraded = std::strcmp(command, "start degraded") == 0;
@@ -302,12 +363,16 @@ void setup(void)
     g_bt_main_status.state = BT_MAIN_BOOTING;
     g_bt_main_status.codec_self_test_ok = codec_self_test() ? 1U : 0U;
     bt_sample_store_init();
+    bt_live_health_init(&s_live_health);
     bt_controller_init(&s_controller, BT_REQUIRED_HUB_MASK, now_ms,
                        controller_transmit, controller_sample, controller_event,
                        nullptr);
     bt_controller_set_commissioning_mode(
         &s_controller, BT_COMMISSIONING_ALLOW_UNVERIFIED != 0);
     bt_controller_seed_sequences(&s_controller, 0U);
+    if (!bt_status_display_init()) {
+        Serial.println("OLED task initialization failed; controller continues.");
+    }
     if (!bt_web_gateway_init()) {
         Serial.println("FATAL: web gateway queue/task initialization failed.");
     }
@@ -353,7 +418,9 @@ void loop(void)
         uint16_t drained = 0U;
 
         while ((drained < BT_RX_DRAIN_LIMIT) && bt_twai_receive_frame(&frame)) {
-            (void)bt_controller_ingest(&s_controller, &frame, now_ms);
+            if (bt_controller_ingest(&s_controller, &frame, now_ms) == BT_CONTROLLER_OK) {
+                bt_live_health_note_status(&s_live_health, &frame, now_ms);
+            }
             ++drained;
         }
         bt_controller_tick(&s_controller, now_ms);
@@ -370,6 +437,26 @@ void loop(void)
             s_last_status_print_ms = now_ms;
             print_status();
         }
+    }
+    /* Samples may have arrived after this loop's original time snapshot. */
+    const uint32_t display_now_ms = millis();
+    if ((uint32_t)(display_now_ms - s_last_display_publish_ms) >= 250U) {
+        s_last_display_publish_ms = display_now_ms;
+        bt_live_health_snapshot(&s_live_health, &s_controller,
+                                g_bt_main_status.state == BT_MAIN_TWAI_RUNNING,
+                                display_now_ms, &s_live_snapshot);
+        g_bt_main_status.sensors_receiving = s_live_snapshot.sensors_receiving;
+        const bt_display_link_t link = {
+            g_bt_main_status.rx_total,
+            s_controller.diagnostics.vector_missing_reports,
+            g_bt_main_status.tx_errors,
+            g_bt_main_status.bus_off_events,
+            g_bt_main_status.rx_app_queue_full
+        };
+        bt_network_status_t network = {};
+        (void)bt_web_gateway_network_snapshot(&network);
+        bt_status_display_publish(&s_live_snapshot, &link, &network,
+                                  g_bt_main_status.state, display_now_ms);
     }
     delay(1);
 }

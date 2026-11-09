@@ -9,7 +9,8 @@ import time
 import os
 import re
 
-from telemetry_protocol import TelemetryProtocolError, decode_sample_batch
+from telemetry_protocol import TelemetryProtocolError
+from telemetry_stream import relay_sample_batch
 
 # -------------------- LOAD ENV --------------------
 from dotenv import load_dotenv
@@ -35,7 +36,6 @@ app.add_middleware(
 
 # Store latest sensor data and connected clients
 latest_sensor_data: Dict[str, dict] = {}
-last_viewer_broadcast: Dict[str, float] = {}
 # active_connections: device_id -> websocket
 active_connections: Dict[str, WebSocket] = {}
 
@@ -134,7 +134,7 @@ async def websocket_endpoint(websocket: WebSocket):
         # Send existing latest data to new viewer (non-blocking)
         for sensor_id, sensor_data in latest_sensor_data.items():
             try:
-                await websocket.send_text(json.dumps(sensor_data))
+                await websocket.send_text(json.dumps({**sensor_data, "cached": True}))
             except Exception:
                 pass
 
@@ -216,20 +216,10 @@ async def websocket_device_endpoint(websocket: WebSocket):
 
                 if binary_data.startswith(b"BTWS"):
                     try:
-                        batch = decode_sample_batch(binary_data)
-                        newest_by_sensor = {}
-                        for sensor_data in batch["samples"]:
-                            sensor_data["moduleId"] = module_id
-                            sensor_data["mac"] = mac
-                            device_key = f"{module_id}_{sensor_data['globalSensorId']}_{mac}"
-                            latest_sensor_data[device_key] = sensor_data
-                            newest_by_sensor[device_key] = sensor_data
-
-                        now_monotonic = time.monotonic()
-                        for device_key, sensor_data in newest_by_sensor.items():
-                            if now_monotonic - last_viewer_broadcast.get(device_key, 0.0) >= 0.05:
-                                last_viewer_broadcast[device_key] = now_monotonic
-                                await manager.send_to_viewers(json.dumps(sensor_data))
+                        await relay_sample_batch(
+                            binary_data, module_id, mac, latest_sensor_data,
+                            manager.send_to_viewers,
+                        )
                     except TelemetryProtocolError as e:
                         print(f"⚠️ Invalid BreathTrack telemetry: {e}")
                     continue

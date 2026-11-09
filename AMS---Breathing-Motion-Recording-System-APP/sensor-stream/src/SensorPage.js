@@ -9,6 +9,8 @@ import {
   Legend,
   ResponsiveContainer
 } from "recharts";
+import { CONTROLLER_FRESHNESS_MS, liveSensorIds, observeSensorSample } from "./liveSensors";
+import { SensorBuffer, SENSOR_UI_UPDATE_MS, sensorSamples } from "./sensorBuffer";
 
 // ---------------- CSV Download ----------------
 function downloadCSV(data, filename = "sensor_data.csv") {
@@ -98,19 +100,19 @@ function downloadCombinedValuesCSV(allData, spirometerData, filename = "combined
         entry.ModuleID || "",
         entry.SensorID || "",
         entry.dataType || "",
-        entry.timestamp || "",
-        entry.elapsedTime || "",
-        entry.accelX || "",
-        entry.accelY || "",
-        entry.accelZ || "",
-        entry.gyroX || "",
-        entry.gyroY || "",
-        entry.gyroZ || "",
-        entry.magX || "",
-        entry.magY || "",
-        entry.magZ || "",
-        entry.value || "",
-        entry.value || ""
+        entry.timestamp ?? "",
+        entry.elapsedTime ?? "",
+        entry.accelX ?? "",
+        entry.accelY ?? "",
+        entry.accelZ ?? "",
+        entry.gyroX ?? "",
+        entry.gyroY ?? "",
+        entry.gyroZ ?? "",
+        entry.magX ?? "",
+        entry.magY ?? "",
+        entry.magZ ?? "",
+        entry.value ?? "",
+        entry.value ?? ""
       ];
       return rowData.map(v => JSON.stringify(v ?? "")).join(",");
     })
@@ -200,14 +202,12 @@ const SensorPage = () => {
   const [spirometerVerified, setSpirometerVerified] = useState(false);
   const [sensorStreamReady, setSensorStreamReady] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [recordingData, setRecordingData] = useState({ sensor: {}, spirometer: [] });
+  const [receivedSampleCount, setReceivedSampleCount] = useState(0);
   const [sensorLastMinuteCount, setSensorLastMinuteCount] = useState({});
   const [sensorThisMinuteCount, setSensorThisMinuteCount] = useState({});
   const [controllerStatus, setControllerStatus] = useState(null);
   const [commandPending, setCommandPending] = useState(null);
-  const sensorTimestampsRef = useRef({});
-  const lastMinuteUpdateTimeRef = useRef({});
-  const currentMinuteRef = useRef({});
+  const sensorBufferRef = useRef(new SensorBuffer());
   const MAX_POINTS = 100;
   const wsRef = useRef(null);
   const readerRef = useRef(null);
@@ -232,11 +232,8 @@ const SensorPage = () => {
 
   useEffect(() => {
     selectedDeviceRef.current = selectedDevice;
+    setLatest(sensorBufferRef.current.latest[selectedDevice] || null);
   }, [selectedDevice]);
-
-  useEffect(() => {
-    recordingDataRef.current = recordingData;
-  }, [recordingData]);
 
   useEffect(() => {
     spirometerVerifiedRef.current = spirometerVerified;
@@ -377,14 +374,7 @@ const SensorPage = () => {
                   setLatestSpirometer(spirometerEntry);
 
                   if (isRecordingRef.current) {
-                    setRecordingData(prev => {
-                      const next = {
-                        ...prev,
-                        spirometer: [...prev.spirometer, spirometerEntry]
-                      };
-                      recordingDataRef.current = next;
-                      return next;
-                    });
+                    recordingDataRef.current.spirometer.push(spirometerEntry);
                   }
                 } else if (unknownSpirometerLineCountRef.current < 5) {
                   unknownSpirometerLineCountRef.current += 1;
@@ -437,7 +427,12 @@ const SensorPage = () => {
     const emptyRecording = { sensor: {}, spirometer: [] };
     recordingDataRef.current = emptyRecording;
     pendingStopDownloadRef.current = false;
-    setRecordingData(emptyRecording);
+    sensorBufferRef.current = new SensorBuffer();
+    setReceivedSampleCount(0);
+    setAllData({});
+    setSensorThisMinuteCount({});
+    setSensorLastMinuteCount({});
+    setLatest(null);
     setConnectionStatus("Starting sensor session...");
     latestSpirometerTimestampRef.current = Date.now();
     sensorSessionEpochRef.current = null;
@@ -463,6 +458,42 @@ const SensorPage = () => {
   useEffect(() => {
     if (!syncStartTime) return;
 
+    const sensorPresence = new Map();
+    let lastControllerStatusMs = null;
+    let reconnectTimer = null;
+    let disposed = false;
+    const clearLivePresence = () => {
+      sensorPresence.clear();
+      lastControllerStatusMs = null;
+      setAvailableDevices([]);
+      setSensorStreamReady(false);
+      setControllerStatus(null);
+    };
+    clearLivePresence();
+    const freshnessTimer = setInterval(() => {
+      const snapshot = sensorBufferRef.current.snapshot();
+      if (snapshot) {
+        setAllData(snapshot.charts);
+        setSensorThisMinuteCount(snapshot.thisMinute);
+        setSensorLastMinuteCount(snapshot.lastMinute);
+        setReceivedSampleCount(snapshot.total);
+        const selected = selectedDeviceRef.current || Object.keys(snapshot.charts)[0];
+        setLatest(sensorBufferRef.current.latest[selected] || null);
+      }
+      const nowMs = performance.now();
+      const liveDevices = liveSensorIds(sensorPresence, nowMs);
+      setAvailableDevices(previous =>
+        previous.length === liveDevices.length &&
+        previous.every((deviceId, index) => deviceId === liveDevices[index])
+          ? previous : liveDevices);
+      setSensorStreamReady(liveDevices.length > 0);
+      if (lastControllerStatusMs !== null &&
+          nowMs - lastControllerStatusMs > CONTROLLER_FRESHNESS_MS) {
+        lastControllerStatusMs = null;
+        setControllerStatus(null);
+      }
+    }, SENSOR_UI_UPDATE_MS);
+
     const connectWebSocket = () => {
       try {
         const backendHost = process.env.REACT_APP_BACKEND_HOST || window.location.hostname || "localhost";
@@ -483,10 +514,12 @@ const SensorPage = () => {
         };
 
         ws.onmessage = (event) => {
+          if (wsRef.current !== ws) return;
           try {
             const parsed = JSON.parse(event.data);
 
             if (parsed.type === "controllerStatus") {
+              lastControllerStatusMs = performance.now();
               setControllerStatus(parsed);
               if (parsed.state === "RECORDING") {
                 isRecordingRef.current = true;
@@ -497,6 +530,11 @@ const SensorPage = () => {
               } else if (parsed.state === "ARMING" || parsed.state === "CANCELING_START") {
                 startProgressSeenRef.current = true;
               } else if (parsed.state !== "ARMING" && parsed.state !== "STOPPING") {
+                // Wait until the ESP32 has transmitted its remaining queued samples.
+                if (isRecordingRef.current && parsed.queueDepth > 0) {
+                  setConnectionStatus("Draining buffered sensor samples...");
+                  return;
+                }
                 isRecordingRef.current = false;
                 setIsRecording(false);
                 if (pendingStopDownloadRef.current) {
@@ -537,8 +575,10 @@ const SensorPage = () => {
               return;
             }
             
-            if (parsed.type === "sensorSample" && parsed.accel && parsed.gyro && parsed.mag &&
-                parsed.sensorId !== undefined && parsed.mac && parsed.moduleId) {
+            for (const sample of sensorSamples(parsed)) {
+              if (!sample.accel || !sample.gyro || !sample.mag ||
+                  sample.sensorId === undefined || !sample.mac || !sample.moduleId) continue;
+              const parsed = sample;
 
               const deviceId = `${parsed.moduleId}_${parsed.sensorId}_${parsed.mac}`;
               const elapsedTime = Number(parsed.timestampUs) / 1000;
@@ -549,12 +589,7 @@ const SensorPage = () => {
               }
               const wallTimestamp = (sensorSessionEpochRef.current || Date.now()) + elapsedTime;
 
-              setAvailableDevices(prev => {
-                if (!prev.includes(deviceId)) {
-                  return [...prev, deviceId];
-                }
-                return prev;
-              });
+              observeSensorSample(sensorPresence, deviceId, parsed, performance.now());
 
               const newEntry = {
                 ModuleID: parsed.moduleId,
@@ -579,69 +614,9 @@ const SensorPage = () => {
                 magZ: parsed.mag[2],
               };
 
-              setSensorStreamReady(true);
-
-              setAllData(prev => {
-                const oldData = prev[deviceId] || [];
-                const newData = [...oldData, newEntry].slice(-MAX_POINTS * 20);
-                return { ...prev, [deviceId]: newData };
-              });
-
-              // Track last-minute and this-minute counts per device
-              const now = Date.now();
-              const currentMinute = Math.floor(elapsedTime / 60000);
-              
-              // Initialize tracking for this device if needed
-              if (!sensorTimestampsRef.current[deviceId]) {
-                sensorTimestampsRef.current[deviceId] = [];
-                lastMinuteUpdateTimeRef.current[deviceId] = elapsedTime;
-                currentMinuteRef.current[deviceId] = currentMinute;
-              }
-              
-              // Check if minute boundary crossed (reset this-minute count)
-              if (currentMinuteRef.current[deviceId] !== currentMinute) {
-                currentMinuteRef.current[deviceId] = currentMinute;
-                setSensorThisMinuteCount(prev => ({
-                  ...prev,
-                  [deviceId]: 1
-                }));
-              } else {
-                // Same minute, increment this-minute count
-                setSensorThisMinuteCount(prev => ({
-                  ...prev,
-                  [deviceId]: (prev[deviceId] || 0) + 1
-                }));
-              }
-              
-              // Update last-minute count only if 60000ms (60 seconds) of elapsed time has passed since last update
-              sensorTimestampsRef.current[deviceId].push(now);
-              sensorTimestampsRef.current[deviceId] = sensorTimestampsRef.current[deviceId].filter(ts => now - ts < 60000);
-              
-              if (elapsedTime - (lastMinuteUpdateTimeRef.current[deviceId] || elapsedTime) >= 60000) {
-                setSensorLastMinuteCount(prev => ({
-                  ...prev,
-                  [deviceId]: sensorTimestampsRef.current[deviceId].length
-                }));
-                lastMinuteUpdateTimeRef.current[deviceId] = elapsedTime;
-              }
-
-              // Store in recording data if recording is active
-              if (isRecordingRef.current) {
-                setRecordingData(prev => {
-                  const next = {
-                    ...prev,
-                    sensor: {
-                      ...prev.sensor,
-                      [deviceId]: [...(prev.sensor[deviceId] || []), newEntry]
-                    }
-                  };
-                  recordingDataRef.current = next;
-                  return next;
-                });
-              }
-              
-              if (!selectedDeviceRef.current || deviceId === selectedDeviceRef.current) {
-                setLatest(newEntry);
+              if (sensorBufferRef.current.add(deviceId, newEntry, parsed.cached)) {
+                // Append every received sample; rendering uses separate bounded chart data.
+                recordingDataRef.current.sensor = sensorBufferRef.current.samples;
               }
             }
           } catch (e) {
@@ -650,13 +625,16 @@ const SensorPage = () => {
         };
 
         ws.onerror = (error) => {
-          setSensorStreamReady(false);
+          if (wsRef.current !== ws) return;
+          clearLivePresence();
           setConnectionStatus("WebSocket Error");
         };
 
         ws.onclose = () => {
-          setSensorStreamReady(false);
+          if (disposed || wsRef.current !== ws) return;
+          clearLivePresence();
           setConnectionStatus("WebSocket Closed");
+          reconnectTimer = setTimeout(connectWebSocket, 1000);
         };
 
         return () => {
@@ -666,15 +644,22 @@ const SensorPage = () => {
         };
       } catch (error) {
         console.error("WebSocket connection failed:", error);
+        clearLivePresence();
         setConnectionStatus("WebSocket Failed");
+        if (!disposed) reconnectTimer = setTimeout(connectWebSocket, 1000);
       }
     };
 
     connectWebSocket();
 
     return () => {
+      disposed = true;
+      clearTimeout(reconnectTimer);
+      clearInterval(freshnessTimer);
       if (wsRef.current) {
-        wsRef.current.close();
+        const ws = wsRef.current;
+        wsRef.current = null;
+        ws.close();
       }
     };
   }, [syncStartTime]);
@@ -772,11 +757,13 @@ const SensorPage = () => {
         <section className="control-card device-select">
           <h2 className="control-card-title">Sensor device</h2>
           <label htmlFor="sensor-device-select">
-            Select live source
+            Select sensor (includes recorded sources)
             <select id="sensor-device-select" className="select-control" value={selectedDevice || ""} onChange={(e) => setSelectedDevice(e.target.value)}>
               <option value="">-- Select a device --</option>
-              {availableDevices.map(deviceId => (
-                <option key={deviceId} value={deviceId}>{deviceId}</option>
+              {Object.keys(allData).map(deviceId => (
+                <option key={deviceId} value={deviceId}>
+                  {deviceId} — {availableDevices.includes(deviceId) ? "Sending data" : "No recent data"}
+                </option>
               ))}
             </select>
           </label>
@@ -785,14 +772,14 @@ const SensorPage = () => {
         <section className="control-card">
           <h2 className="control-card-title">Session overview</h2>
           <div className="metrics-grid">
-            <div className="metric-card"><strong>{availableDevices.length}</strong><span>Detected devices</span></div>
+            <div className="metric-card"><strong>{availableDevices.length}</strong><span>Sensors sending data</span></div>
             <div className="metric-card"><strong>{spirometerData.length}</strong><span>Spirometer readings</span></div>
-            <div className="metric-card"><strong>{Object.entries(allData).reduce((sum, [_, data]) => sum + data.length, 0)}</strong><span>Sensor data points</span></div>
+            <div className="metric-card"><strong>{receivedSampleCount}</strong><span>Sensor data points</span></div>
             <div className="metric-card"><strong>{`${(sessionElapsedMs / 1000).toFixed(1)}s`}</strong><span>Elapsed time</span></div>
             <div className="metric-card"><strong>{sensorStreamReady ? "Ready" : "Waiting"}</strong><span>Sensor stream</span></div>
             <div className="metric-card"><strong>{spirometerVerified ? "Ready" : "Optional"}</strong><span>Spirometer stream</span></div>
             <div className="metric-card"><strong>{controllerStatus?.state || "Waiting"}</strong><span>ESP32 controller</span></div>
-            <div className="metric-card"><strong>{controllerStatus?.sensorsOnline ?? 0}</strong><span>Sensors online</span></div>
+            <div className="metric-card"><strong>{controllerStatus?.sensorsOnline ?? "—"}</strong><span>Sensors reported online</span></div>
           </div>
         </section>
 
@@ -812,6 +799,7 @@ const SensorPage = () => {
             <h2 className="control-card-title">Latest sensor</h2>
             <div className="reading-list">
               <div className="reading-row"><span>Device</span><strong>{selectedDevice}</strong></div>
+              <div className="reading-row"><span>Data status</span><strong>{availableDevices.includes(selectedDevice) ? "Sending data" : "No recent data"}</strong></div>
               <div className="reading-row"><span>Elapsed</span><strong>{(latest.elapsedTime / 1000).toFixed(2)}s</strong></div>
               <div className="reading-row"><span>This minute</span><strong>{selectedDevice ? (sensorThisMinuteCount[selectedDevice] || 0) : 0}</strong></div>
               <div className="reading-row"><span>Last minute</span><strong>{selectedDevice ? (sensorLastMinuteCount[selectedDevice] || 0) : 0}</strong></div>
@@ -822,13 +810,13 @@ const SensorPage = () => {
         <section className="control-card">
           <h2 className="control-card-title">Export data</h2>
           <div className="download-stack">
-            <button type="button" className="btn btn--primary btn--block" onClick={() => downloadCombinedValuesCSV(allData, spirometerData)} disabled={Object.values(allData).flat().length === 0 && spirometerData.length === 0}>
+            <button type="button" className="btn btn--primary btn--block" onClick={() => downloadCombinedValuesCSV(recordingDataRef.current.sensor, recordingDataRef.current.spirometer)} disabled={receivedSampleCount === 0 && recordingDataRef.current.spirometer.length === 0}>
               Download combined CSV
             </button>
-            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(allData[selectedDevice] || [])} disabled={!selectedDevice || !allData[selectedDevice] || allData[selectedDevice].length === 0}>
+            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(recordingDataRef.current.sensor[selectedDevice] || [])} disabled={!selectedDevice || !recordingDataRef.current.sensor[selectedDevice]?.length}>
               Download sensor CSV
             </button>
-            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(spirometerData)} disabled={spirometerData.length === 0}>
+            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(recordingDataRef.current.spirometer)} disabled={recordingDataRef.current.spirometer.length === 0}>
               Download spirometer CSV
             </button>
           </div>

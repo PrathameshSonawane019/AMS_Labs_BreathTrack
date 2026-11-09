@@ -197,7 +197,7 @@ Status: Confirmed
 |---|---|---|
 | Exact installed ESP32 DevKit model and orientation | Unresolved | Board photo/model documentation |
 | TWAI TX/RX module GPIOs | Provisional: likely 25/26 | Continuity or exact DevKit pinout |
-| OLED interface pins | Unresolved | Actual working firmware plus populated hardware |
+| OLED interface pins | User-confirmed 2026-11-06: SSD1306 128x64, I2C 0x3C, SDA GPIO21, SCL GPIO22 | `esp32dev_three_hub_display` profile; runtime ACK/update diagnostics |
 | Existing ESP32 LED/button pins | Unresolved | Actual working firmware/hardware |
 
 The old firmware currently in this repository is a BNO055/PCA9548A program and
@@ -427,7 +427,7 @@ The following hub constants are supported by active Rev A net data:
 ## Constants that must not be frozen yet
 
 - ESP32 TWAI GPIO25/GPIO26 until DevKit continuity/model verification
-- OLED, ESP32 LED and ESP32 button pins
+- ESP32 LED and ESP32 button pins (OLED wiring is confirmed above)
 - Any BNO reset GPIO: Rev A has none
 - Physical sensor-number mapping until the silkscreen reversal is resolved
 - BNO085 interface configuration until the exact breakout and harness are known

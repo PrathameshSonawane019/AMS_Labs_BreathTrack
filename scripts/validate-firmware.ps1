@@ -75,6 +75,9 @@ try {
         Invoke-CheckedStep 'ESP32 one-hub web commissioning build' {
             & $PlatformIO run -d main-esp32 -e esp32dev_one_hub_web
         }
+        Invoke-CheckedStep 'ESP32 three-hub OLED commissioning build' {
+            & $PlatformIO run -d main-esp32 -e esp32dev_three_hub_display
+        }
     }
 
     Write-Host "`nBreathTrack software validation passed." -ForegroundColor Green

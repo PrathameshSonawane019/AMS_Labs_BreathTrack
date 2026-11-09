@@ -51,6 +51,12 @@ typedef struct {
     volatile uint32_t web_sample_queue_drops;
     volatile uint32_t web_batches_sent;
     volatile uint32_t web_send_failures;
+    volatile uint8_t sensors_receiving;
+    volatile uint8_t display_ready;
+    volatile uint32_t display_updates;
+    volatile uint32_t display_errors;
+    volatile uint8_t display_page;
+    volatile uint32_t display_rx_rate;
 } bt_main_status_t;
 
 extern volatile bt_main_status_t g_bt_main_status;

@@ -55,11 +55,23 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
 The current ESP32 controller uses the versioned binary WebSocket v2 protocol
 documented in `../docs/web-telemetry-protocol.md`. FastAPI validates each batch,
-keeps only the latest live samples in memory, and forwards chart data to React
-at no more than 20 Hz per sensor.
+keeps the latest samples as a preview cache, and forwards every received sample
+to React in complete `sensorBatch` messages. The browser retains all incoming
+samples for CSV export. Charts select points at 20 Hz and refresh at 10 Hz,
+independently of acquisition and recording counts.
+
+The dashboard's **Sensors sending data** count requires advancing valid samples
+and expires a sensor after 1.5 seconds without new data (checked every 100 ms).
+**Sensors reported online** comes from the controller's hub status and is shown
+as unavailable if controller updates stop for 3.5 seconds. Recorded sources and
+their samples remain selectable and exportable after they stop sending data.
 
 Sensor values are **not written to PostgreSQL** in this commissioning workflow.
-Pressing Stop downloads a CSV in the browser. Patient registration/login still
+Pressing Stop waits for the ESP32 transmit queue to drain and then downloads a
+CSV in the browser. The first minute after opening the viewer can be partial;
+an uninterrupted 100 Hz stream yields 6,000 received samples per full minute.
+Transport losses before the backend are not recovered by browser buffering.
+Patient registration/login still
 uses PostgreSQL, and the legacy `/recorded-data` route remains available for a
 future explicitly enabled recording workflow, but the current frontend does
 not call it.

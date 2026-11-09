@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "breathtrack_types.h"
+#include "network_status.h"
 
 typedef enum {
     BT_WEB_COMMAND_NONE = 0,
@@ -18,6 +19,7 @@ typedef struct {
 } bt_web_command_t;
 
 bool bt_web_gateway_init(void);
+bool bt_web_gateway_network_snapshot(bt_network_status_t *status);
 bool bt_web_gateway_configure_wifi(const char *ssid, const char *password);
 bool bt_web_gateway_configure_server(const char *host, uint16_t port);
 void bt_web_gateway_print_configuration(void);
