@@ -11,6 +11,10 @@ import {
 } from "recharts";
 import { CONTROLLER_FRESHNESS_MS, liveSensorIds, observeSensorSample } from "./liveSensors";
 import { SensorBuffer, SENSOR_UI_UPDATE_MS, sensorSamples } from "./sensorBuffer";
+import { createSpirometerParser } from "./spirometerSerial";
+
+const vernierColumns = ["source", "flowLps", "volumeL", "voltageV", "deviceTimeUs", "sampleSequence", "zeroState"];
+const vernierStatus = ["Zero required", "Zeroing with no airflow…", "Zeroed", "Zero rejected. Check the connection and keep the flow head still."];
 
 // ---------------- CSV Download ----------------
 function downloadCSV(data, filename = "sensor_data.csv") {
@@ -87,7 +91,8 @@ function downloadCombinedValuesCSV(allData, spirometerData, filename = "combined
     "magY",
     "magZ",
     "value",
-    "spirometerValue"
+    "spirometerValue",
+    ...vernierColumns,
   ];
 
   const headers = [...signupKeys, ...sensorKeys];
@@ -112,7 +117,8 @@ function downloadCombinedValuesCSV(allData, spirometerData, filename = "combined
         entry.magY ?? "",
         entry.magZ ?? "",
         entry.value ?? "",
-        entry.value ?? ""
+        entry.value ?? "",
+        ...vernierColumns.map(key => entry[key] ?? ""),
       ];
       return rowData.map(v => JSON.stringify(v ?? "")).join(",");
     })
@@ -198,7 +204,7 @@ const SensorPage = () => {
   const [connectionStatus, setConnectionStatus] = useState("Disconnected");
   const [availableDevices, setAvailableDevices] = useState([]);
   const [serialPort, setSerialPort] = useState(null);
-  const [reader, setReader] = useState(null);
+  const [spirometerSampleCount, setSpirometerSampleCount] = useState(0);
   const [spirometerVerified, setSpirometerVerified] = useState(false);
   const [sensorStreamReady, setSensorStreamReady] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -210,14 +216,10 @@ const SensorPage = () => {
   const sensorBufferRef = useRef(new SensorBuffer());
   const MAX_POINTS = 100;
   const wsRef = useRef(null);
-  const readerRef = useRef(null);
-  const serialReadingActive = useRef(false);
+  const serialConnectionRef = useRef(null);
+  const vernierCaptureRef = useRef([]);
   const spirometerVerifiedRef = useRef(false);
-  const latestSpirometerTimestampRef = useRef(0);
   const isRecordingRef = useRef(false);
-  const spirometerStartTimeRef = useRef(null);
-  const serialBufferRef = useRef("");
-  const unknownSpirometerLineCountRef = useRef(0);
   const sensorSessionEpochRef = useRef(null);
   const sensorSessionIdRef = useRef(null);
   const commandPendingRef = useRef(null);
@@ -253,166 +255,114 @@ const SensorPage = () => {
     }
   }, [availableDevices, selectedDevice]);
 
-  // Connect to Serial Port
-  const connectSerial = async () => {
-    try {
-      if (!navigator.serial) {
-        alert("Web Serial API not supported in this browser. Use Chrome or Edge.");
-        return;
-      }
+  useEffect(() => () => {
+    const connection = serialConnectionRef.current;
+    serialConnectionRef.current = null;
+    connection?.reader.cancel().catch(() => {});
+  }, []);
 
-      const port = await navigator.serial.requestPort();
+  const readSpirometer = async (connection) => {
+    const { port, reader, parse } = connection;
+    const decoder = new TextDecoder();
+    let pending = "";
+    try {
+      while (serialConnectionRef.current === connection) {
+        const { value, done } = await reader.read();
+        if (done || serialConnectionRef.current !== connection) break;
+        pending += decoder.decode(value, { stream: true });
+        const lines = pending.split("\n");
+        pending = lines.pop() || "";
+        if (pending.length > 1024) pending = "";
+        for (const line of lines) {
+          const entry = parse(line);
+          if (!entry) continue;
+          connection.latest = entry;
+          connection.updated = true;
+          connection.lastReceivedAt = performance.now();
+          connection.ready = entry.value !== null;
+          if (!connection.ready) {
+            connection.preview.length = 0;
+            continue;
+          }
+          connection.count += 1;
+          if (entry.source === "Vernier") vernierCaptureRef.current.push(entry);
+          if (isRecordingRef.current) recordingDataRef.current.spirometer.push(entry);
+          const previous = connection.preview[connection.preview.length - 1];
+          if (!previous || entry.elapsedTime < previous.elapsedTime || entry.elapsedTime - previous.elapsedTime >= 50) {
+            connection.preview.push(entry);
+            if (connection.preview.length > MAX_POINTS) connection.preview.shift();
+          }
+        }
+      }
+    } catch (error) {
+      console.error("Spirometer read failed:", error);
+    } finally {
+      reader.releaseLock();
+      await port.close().catch(() => {});
+      if (serialConnectionRef.current === connection) {
+        serialConnectionRef.current = null;
+        setSerialPort(null);
+        setSpirometerVerified(false);
+        setConnectionStatus("Spirometer disconnected");
+      }
+    }
+  };
+
+  const connectSerial = async () => {
+    if (!navigator.serial) {
+      alert("Use desktop Chrome or Edge to connect the spirometer over USB.");
+      return;
+    }
+    let port;
+    let opened = false;
+    try {
+      port = await navigator.serial.requestPort();
       await port.open({ baudRate: 115200 });
-      
+      opened = true;
+      const connection = {
+        port, reader: port.readable.getReader(), parse: createSpirometerParser(syncStartTime || Date.now()),
+        preview: [], count: 0, ready: false,
+      };
+      serialConnectionRef.current = connection;
+      vernierCaptureRef.current = [];
+      setSpirometerData([]);
+      setSpirometerSampleCount(0);
+      setLatestSpirometer(null);
       setSerialPort(port);
       setSpirometerVerified(false);
-      setConnectionStatus("Serial Open - Waiting for Spirometer Data");
-
-      const syncTime = syncStartTime || Date.now();
-      if (!syncStartTime) {
-        setSyncStartTime(syncTime);
-      }
-      spirometerStartTimeRef.current = syncTime;
-      serialBufferRef.current = "";
-
-      const newReader = port.readable.getReader();
-      setReader(newReader);
-      readerRef.current = newReader;
-
-      // Start reading data
-      readSerialData(newReader);
-
+      setConnectionStatus("USB connected. Waiting for spirometer data.");
+      connection.done = readSpirometer(connection);
     } catch (error) {
-      console.error("Serial error:", error);
-      setConnectionStatus("Serial Error");
-    }
-  };
-
-  const buildSpirometerEntry = (line, baseStartTime) => {
-    if (!line || !line.trim() || !baseStartTime) return null;
-
-    const cleanLine = line.replace(/\0/g, "").trim();
-    if (!cleanLine) return null;
-
-    const fallbackElapsed = Math.max(0, Date.now() - baseStartTime);
-
-    try {
-      // Format example: "<value>,<elapsedTime>" (elapsed time may be missing)
-      if (cleanLine.includes(',')) {
-        const parts = cleanLine.split(',').map(p => p.trim());
-        if (parts.length >= 1) {
-          const parsedValue = parseFloat(parts[0]);
-          const parsedElapsedTime = parts.length >= 2 ? parseFloat(parts[1]) : fallbackElapsed;
-          if (!isNaN(parsedValue) && !isNaN(parsedElapsedTime)) {
-            return {
-              value: parsedValue,
-              elapsedTime: parsedElapsedTime,
-              timestamp: baseStartTime + parsedElapsedTime
-            };
-          }
-        }
-      } else {
-        // Format example: JSON payload from MCU or bridge service
-        if (cleanLine.startsWith('{') || cleanLine.startsWith('[')) {
-          const parsed = JSON.parse(cleanLine);
-
-          if (parsed?.spirometer) {
-            const spirometerValue = Number(parsed.spirometer.value ?? parsed.spirometer.flow ?? parsed.spirometer.spirometerValue);
-            const et = Number(parsed.spirometer.elapsedTime ?? parsed.spirometer.elapsed ?? parsed.spirometer.time ?? fallbackElapsed);
-            if (!isNaN(spirometerValue) && !isNaN(et)) {
-              return { value: spirometerValue, elapsedTime: et, timestamp: baseStartTime + et };
-            }
-          }
-
-          const rootValue = Number(parsed?.value ?? parsed?.flow ?? parsed?.spirometerValue);
-          const rootElapsed = Number(parsed?.elapsedTime ?? parsed?.elapsed ?? parsed?.time ?? fallbackElapsed);
-          if (!isNaN(rootValue) && !isNaN(rootElapsed)) {
-            return { value: rootValue, elapsedTime: rootElapsed, timestamp: baseStartTime + rootElapsed };
-          }
-        }
-
-        // Format example: plain numeric line "0.8421"
-        const numericValue = parseFloat(cleanLine);
-        if (!isNaN(numericValue)) {
-          return { value: numericValue, elapsedTime: fallbackElapsed, timestamp: baseStartTime + fallbackElapsed };
-        }
+      if (opened) await port.close().catch(() => {});
+      if (error.name !== "NotFoundError") {
+        console.error("Spirometer connection failed:", error);
+        setConnectionStatus("Could not open the spirometer USB port");
       }
-    } catch (e) {
-      // Silent fail for non-spirometer data
-    }
-    return null;
-  };
-
-  const readSerialData = async (reader) => {
-    serialReadingActive.current = true;
-    
-    try {
-      while (serialReadingActive.current && reader) {
-        try {
-          const { value, done } = await reader.read();
-          if (done) break;
-          
-          const text = new TextDecoder().decode(value);
-          serialBufferRef.current += text;
-          const lines = serialBufferRef.current.split('\n');
-          serialBufferRef.current = lines.pop() || "";
-          
-          for (const line of lines) {
-            if (line.trim()) {
-              try {
-                const spirometerEntry = buildSpirometerEntry(line.trim(), spirometerStartTimeRef.current);
-
-                if (spirometerEntry) {
-                  latestSpirometerTimestampRef.current = Date.now();
-
-                  if (!spirometerVerifiedRef.current) {
-                    setSpirometerVerified(true);
-                    console.log("✅ Spirometer verified - valid data received");
-                  }
-
-                  setSpirometerData(prev => [...prev, spirometerEntry].slice(-MAX_POINTS * 2));
-                  setLatestSpirometer(spirometerEntry);
-
-                  if (isRecordingRef.current) {
-                    recordingDataRef.current.spirometer.push(spirometerEntry);
-                  }
-                } else if (unknownSpirometerLineCountRef.current < 5) {
-                  unknownSpirometerLineCountRef.current += 1;
-                  console.warn("Unrecognized spirometer payload:", line.trim());
-                }
-              } catch (e) {
-                console.log("Error processing spirometer line:", line.trim());
-              }
-            }
-          }
-        } catch (readError) {
-          console.error("Read error:", readError);
-          break;
-        }
-      }
-    } catch (error) {
-      console.error("Serial reading error:", error);
-    } finally {
-      if (reader) reader.releaseLock();
     }
   };
 
   const disconnectSerial = async () => {
-    serialReadingActive.current = false;
-    
-    if (reader) {
-      await reader.cancel();
-      setReader(null);
-      readerRef.current = null;
-    }
-    if (serialPort) {
-      await serialPort.close();
-      setSerialPort(null);
-    }
-    serialBufferRef.current = "";
-    spirometerStartTimeRef.current = null;
+    const connection = serialConnectionRef.current;
+    if (!connection) return;
+    serialConnectionRef.current = null;
+    await connection.reader.cancel().catch(() => {});
+    await connection.done;
+    setSerialPort(null);
     setSpirometerVerified(false);
-    setConnectionStatus("Disconnected");
+    setConnectionStatus("Spirometer disconnected");
+  };
+
+  const sendSpirometerCommand = async command => {
+    let writer;
+    try {
+      writer = serialPort.writable.getWriter();
+      await writer.write(new TextEncoder().encode(`${command}\n`));
+    } catch (error) {
+      console.error("Spirometer command failed:", error);
+      setConnectionStatus("Spirometer command failed");
+    } finally {
+      writer?.releaseLock();
+    }
   };
 
   // Start/Stop recording
@@ -434,7 +384,6 @@ const SensorPage = () => {
     setSensorLastMinuteCount({});
     setLatest(null);
     setConnectionStatus("Starting sensor session...");
-    latestSpirometerTimestampRef.current = Date.now();
     sensorSessionEpochRef.current = null;
     sensorSessionIdRef.current = null;
     wsRef.current.send(JSON.stringify({
@@ -471,6 +420,20 @@ const SensorPage = () => {
     };
     clearLivePresence();
     const freshnessTimer = setInterval(() => {
+      const spirometer = serialConnectionRef.current;
+      if (spirometer) {
+        if (spirometer.updated) {
+          spirometer.updated = false;
+          setLatestSpirometer(spirometer.latest);
+          setSpirometerData([...spirometer.preview]);
+          setSpirometerSampleCount(spirometer.count);
+        }
+        const ready = spirometer.ready && performance.now() - spirometer.lastReceivedAt <= 1500;
+        if (ready !== spirometerVerifiedRef.current) {
+          spirometerVerifiedRef.current = ready;
+          setSpirometerVerified(ready);
+        }
+      }
       const snapshot = sensorBufferRef.current.snapshot();
       if (snapshot) {
         setAllData(snapshot.charts);
@@ -680,6 +643,8 @@ const SensorPage = () => {
 
   const currentData = (allData[selectedDevice] || []).slice(-MAX_POINTS);
   const currentSpirometerData = spirometerData.slice(-MAX_POINTS);
+  const isVernier = latestSpirometer?.source === "Vernier";
+  const spirometerExport = vernierCaptureRef.current.length ? vernierCaptureRef.current : recordingDataRef.current.spirometer;
   const latestSensorElapsedMs = Object.values(allData).reduce((latestElapsed, deviceData) => {
     const lastEntry = deviceData[deviceData.length - 1];
     return Math.max(latestElapsed, Number(lastEntry?.elapsedTime) || 0);
@@ -689,7 +654,7 @@ const SensorPage = () => {
     : latestSensorElapsedMs;
 
   // Combined data for spirometer chart with sensor data
-  const combinedChartData = currentData.map(sensorEntry => {
+  const combinedChartData = isVernier ? [] : currentData.map(sensorEntry => {
     // Find closest spirometer reading
     const closestSpirometer = currentSpirometerData.reduce((closest, spiro) => {
       if (!closest) return spiro;
@@ -752,6 +717,17 @@ const SensorPage = () => {
               Disconnect spirometer
             </button>
           )}
+          {serialPort && isVernier && (
+            <>
+              <p role="status">{vernierStatus[latestSpirometer.zeroState]}</p>
+              <div className="action-row">
+                <button type="button" className="btn btn--secondary" onClick={() => sendSpirometerCommand("z")}
+                  disabled={isRecording || latestSpirometer.zeroState === 1}>Zero flow</button>
+                <button type="button" className="btn btn--secondary" onClick={() => sendSpirometerCommand("r")}
+                  disabled={isRecording || !spirometerVerified}>Reset volume</button>
+              </div>
+            </>
+          )}
         </section>
 
         <section className="control-card device-select">
@@ -773,7 +749,7 @@ const SensorPage = () => {
           <h2 className="control-card-title">Session overview</h2>
           <div className="metrics-grid">
             <div className="metric-card"><strong>{availableDevices.length}</strong><span>Sensors sending data</span></div>
-            <div className="metric-card"><strong>{spirometerData.length}</strong><span>Spirometer readings</span></div>
+            <div className="metric-card"><strong>{spirometerSampleCount}</strong><span>Spirometer readings</span></div>
             <div className="metric-card"><strong>{receivedSampleCount}</strong><span>Sensor data points</span></div>
             <div className="metric-card"><strong>{`${(sessionElapsedMs / 1000).toFixed(1)}s`}</strong><span>Elapsed time</span></div>
             <div className="metric-card"><strong>{sensorStreamReady ? "Ready" : "Waiting"}</strong><span>Sensor stream</span></div>
@@ -787,7 +763,13 @@ const SensorPage = () => {
           <section className="control-card">
             <h2 className="control-card-title">Latest spirometer</h2>
             <div className="reading-list">
-              <div className="reading-row"><span>Value</span><strong>{latestSpirometer.value.toFixed(4)}</strong></div>
+              {isVernier ? (
+                <>
+                  <div className="reading-row"><span>Analog input</span><strong>{latestSpirometer.voltageV.toFixed(3)} V</strong></div>
+                  <div className="reading-row"><span>Flow</span><strong>{latestSpirometer.flowLps === null ? "—" : `${latestSpirometer.flowLps.toFixed(3)} L/s`}</strong></div>
+                  <div className="reading-row"><span>Signed volume</span><strong>{latestSpirometer.volumeL === null ? "—" : `${latestSpirometer.volumeL.toFixed(3)} L`}</strong></div>
+                </>
+              ) : <div className="reading-row"><span>Value</span><strong>{latestSpirometer.value.toFixed(4)}</strong></div>}
               <div className="reading-row"><span>Elapsed</span><strong>{(latestSpirometer.elapsedTime / 1000).toFixed(2)}s</strong></div>
               <div className="reading-row"><span>Captured</span><strong>{new Date(latestSpirometer.timestamp).toLocaleTimeString()}</strong></div>
             </div>
@@ -816,7 +798,7 @@ const SensorPage = () => {
             <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(recordingDataRef.current.sensor[selectedDevice] || [])} disabled={!selectedDevice || !recordingDataRef.current.sensor[selectedDevice]?.length}>
               Download sensor CSV
             </button>
-            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(recordingDataRef.current.spirometer)} disabled={recordingDataRef.current.spirometer.length === 0}>
+            <button type="button" className="btn btn--secondary btn--block" onClick={() => downloadCSV(spirometerExport, "spirometer_data.csv")} disabled={spirometerExport.length === 0}>
               Download spirometer CSV
             </button>
           </div>
@@ -830,7 +812,12 @@ const SensorPage = () => {
               <h2>Spirometer signal</h2>
               <span>{currentSpirometerData.length} visible readings</span>
             </header>
-            <Chart data={currentSpirometerData} keys={["value"]} title="Spirometer values" yAxisDomain={['auto', 'auto']} />
+            {isVernier ? (
+              <>
+                <Chart data={currentSpirometerData} keys={["flowLps"]} title="Airflow (L/s)" yAxisDomain={['auto', 'auto']} />
+                <Chart data={currentSpirometerData} keys={["volumeL"]} title="Signed volume (L)" yAxisDomain={['auto', 'auto']} />
+              </>
+            ) : <Chart data={currentSpirometerData} keys={["value"]} title="Spirometer values" yAxisDomain={['auto', 'auto']} />}
           </section>
         )}
 
@@ -862,7 +849,7 @@ const SensorPage = () => {
               <div className="empty-state-icon" aria-hidden="true">⌁</div>
               <h3>Waiting for live data</h3>
               <p>
-                {!selectedDevice ? "Start the sensor stream to populate the live charts. A spirometer is optional." :
+                {!selectedDevice ? "Start the sensor stream or connect and zero the spirometer to populate the live charts." :
                  isRecording ? "Recording is active. Incoming data will appear here." :
                  "The selected device has not sent sensor data yet."}
               </p>

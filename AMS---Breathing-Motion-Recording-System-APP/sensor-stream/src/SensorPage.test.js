@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import SensorPage from "./SensorPage";
+import { TextDecoder, TextEncoder } from "util";
 
 jest.mock("recharts", () => {
   const Container = ({ children }) => <div>{children}</div>;
@@ -153,4 +154,53 @@ test("viewer reconnects after a server restart without resetting retained sample
   batch(1, 2);
   advance(150);
   expect(metric("Sensor data points")).toBe("3");
+});
+
+test("Vernier displays calibrated flow and exports every ready row without an ESP32 session", async () => {
+  const downloads = captureDownloads();
+  const originalDecoder = global.TextDecoder;
+  const originalEncoder = global.TextEncoder;
+  const previousSerial = Object.getOwnPropertyDescriptor(navigator, "serial");
+  global.TextDecoder = TextDecoder;
+  global.TextEncoder = TextEncoder;
+  const encode = value => new TextEncoder().encode(value);
+  let nextRead;
+  const reader = {
+    read: jest.fn(() => new Promise(resolve => { nextRead = resolve; })),
+    cancel: jest.fn(async () => nextRead({ done: true })),
+    releaseLock: jest.fn(),
+  };
+  const writer = { write: jest.fn(async () => {}), releaseLock: jest.fn() };
+  const port = {
+    open: jest.fn(async () => {}), close: jest.fn(async () => {}),
+    readable: { getReader: () => reader }, writable: { getWriter: () => writer },
+  };
+  Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => port } });
+  const receiveSerial = value => act(async () => nextRead({ value: encode(value), done: false }));
+  try {
+    render(<SensorPage />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Connect optional spirometer/ })));
+    await receiveSerial("SPR,1,10000,2.2500,0,0,0\r\nSPR,2,20000,");
+    advance(100);
+    expect(screen.getByText("Zero required")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download spirometer CSV" })).toBeDisabled();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Zero flow" })));
+    expect(writer.write).toHaveBeenCalledWith(encode("z\n"));
+    await receiveSerial("2.3000,0.3900,0.00195,2\r\nSPR,3,30000,2.3100,0.4680,0.00624,2\r\n");
+    advance(100);
+    expect(screen.getByText("0.468 L/s")).toBeInTheDocument();
+    expect(screen.getByText("0.006 L")).toBeInTheDocument();
+    expect(metric("Spirometer readings")).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Download spirometer CSV" }));
+    expect(downloads.blobs[0].split("\n")).toHaveLength(3);
+    expect(downloads.blobs[0]).toContain("flowLps,volumeL,voltageV,zeroState,sampleSequence,deviceTimeUs");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Disconnect spirometer" })));
+    expect(port.close).toHaveBeenCalledTimes(1);
+  } finally {
+    downloads.restore();
+    global.TextDecoder = originalDecoder;
+    global.TextEncoder = originalEncoder;
+    if (previousSerial) Object.defineProperty(navigator, "serial", previousSerial);
+    else delete navigator.serial;
+  }
 });
