@@ -204,3 +204,61 @@ test("Vernier displays calibrated flow and exports every ready row without an ES
     else delete navigator.serial;
   }
 });
+
+test("Vernier resumes after a buffer overrun, discards the damaged line, and retains capture on USB removal", async () => {
+  const downloads = captureDownloads();
+  const originalDecoder = global.TextDecoder;
+  const originalEncoder = global.TextEncoder;
+  const previousSerial = Object.getOwnPropertyDescriptor(navigator, "serial");
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+  global.TextDecoder = TextDecoder;
+  global.TextEncoder = TextEncoder;
+  let nextRead, rejectRead;
+  const makeReader = () => ({
+    read: jest.fn(() => new Promise((resolve, reject) => { nextRead = resolve; rejectRead = reject; })),
+    cancel: jest.fn(async () => nextRead({ done: true })),
+    releaseLock: jest.fn(),
+  });
+  const firstReader = makeReader();
+  const recoveredReader = makeReader();
+  const stream = { getReader: jest.fn().mockReturnValueOnce(firstReader).mockReturnValueOnce(recoveredReader) };
+  const port = {
+    open: jest.fn(async () => {}), close: jest.fn(async () => {}), readable: stream,
+    writable: { getWriter: () => ({ write: async () => {}, releaseLock() {} }) },
+  };
+  Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => port } });
+  const receiveSerial = value => act(async () => nextRead({ value: new TextEncoder().encode(value), done: false }));
+  try {
+    render(<SensorPage />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Connect optional spirometer/ })));
+    expect(port.open).toHaveBeenCalledWith({ baudRate: 115200, bufferSize: 65536 });
+    await receiveSerial("SPR,1,10000,2.2500,0,0,2\nSPR,2,20000,2.3");
+    await act(async () => rejectRead(Object.assign(new Error("Buffer overrun"), { name: "BufferOverrunError" })));
+    expect(firstReader.releaseLock).toHaveBeenCalledTimes(1);
+    expect(port.close).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Disconnect spirometer" })).toBeInTheDocument();
+    await receiveSerial("000,0.3900,0.00195,2\nSPR,3,30000,2.3100,0.4680,0.00624,2\n");
+    advance(100);
+    expect(metric("Spirometer readings")).toBe("2");
+    expect(screen.getByText("0.468 L/s")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Download spirometer CSV" }));
+    const [header, ...rows] = downloads.blobs[0].split("\n");
+    const sequenceColumn = header.split(",").indexOf("sampleSequence");
+    expect(rows.map(row => JSON.parse(row.split(",")[sequenceColumn]))).toEqual([1, 3]);
+    port.readable = null;
+    await act(async () => rejectRead(Object.assign(new Error("Device removed"), { name: "NetworkError" })));
+    expect(recoveredReader.releaseLock).toHaveBeenCalledTimes(1);
+    expect(stream.getReader).toHaveBeenCalledTimes(2);
+    expect(port.close).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /Connect optional spirometer/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Download spirometer CSV" }));
+    expect(downloads.blobs[1]).toBe(downloads.blobs[0]);
+  } finally {
+    downloads.restore(); warn.mockRestore(); errorLog.mockRestore();
+    global.TextDecoder = originalDecoder;
+    global.TextEncoder = originalEncoder;
+    if (previousSerial) Object.defineProperty(navigator, "serial", previousSerial);
+    else delete navigator.serial;
+  }
+});

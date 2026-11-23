@@ -22,6 +22,16 @@ selected ADC with and without its weak pull-up, followed by the other flow ADC
 and A1, A3, A4 and A5. To isolate Analog 1, build with
 `--build-property compiler.cpp.extra_flags=-DVERNIER_ANALOG_PORT=1` and use A0.
 
+`ShieldDiagnostics/ShieldDiagnostics.ino` is a separate troubleshooting sketch
+for the same Uno profile. Unplug all sensors before uploading it and read its
+`SHIELD` rows at 115200 baud. It reports raw ADC counts (0–1023) for the MCU's
+internal bandgap and ground, the D12 button, both ports' Vres/ID lines, and A0/A2.
+The shield LED blinks once per second and the button reads 0 while pressed.
+With empty ports, the Vres/ID lines should return near 1023 after the sketch
+briefly pulls them low; floating A0/A2 readings do not establish sensor health.
+Restore `VernierSpirometer/VernierSpirometer.ino` afterward to resume flow and
+volume acquisition.
+
 The initial conversion assumes a nominal 5 V ADC reference and the SPR-BTA
 factory slope of 7.8 (L/s)/V. The no-flow calibration replaces the nominal
 offset, and the board integrates using device time. Verify the volume scale

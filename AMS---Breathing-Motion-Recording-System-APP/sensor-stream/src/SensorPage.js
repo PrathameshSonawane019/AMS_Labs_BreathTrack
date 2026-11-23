@@ -15,6 +15,7 @@ import { createSpirometerParser } from "./spirometerSerial";
 
 const vernierColumns = ["source", "flowLps", "volumeL", "voltageV", "deviceTimeUs", "sampleSequence", "zeroState"];
 const vernierStatus = ["Zero required", "Zeroing with no airflow…", "Zeroed", "Zero rejected. Check the connection and keep the flow head still."];
+const recoverableSerialErrors = new Set(["BufferOverrunError", "BreakError", "FramingError", "ParityError"]);
 
 // ---------------- CSV Download ----------------
 function downloadCSV(data, filename = "sensor_data.csv") {
@@ -258,46 +259,69 @@ const SensorPage = () => {
   useEffect(() => () => {
     const connection = serialConnectionRef.current;
     serialConnectionRef.current = null;
-    connection?.reader.cancel().catch(() => {});
+    connection?.reader?.cancel().catch(() => {});
   }, []);
 
   const readSpirometer = async (connection) => {
-    const { port, reader, parse } = connection;
-    const decoder = new TextDecoder();
+    const { port, parse } = connection;
     let pending = "";
+    let discardPartialLine = false;
     try {
-      while (serialConnectionRef.current === connection) {
-        const { value, done } = await reader.read();
-        if (done || serialConnectionRef.current !== connection) break;
-        pending += decoder.decode(value, { stream: true });
-        const lines = pending.split("\n");
-        pending = lines.pop() || "";
-        if (pending.length > 1024) pending = "";
-        for (const line of lines) {
-          const entry = parse(line);
-          if (!entry) continue;
-          connection.latest = entry;
-          connection.updated = true;
-          connection.lastReceivedAt = performance.now();
-          connection.ready = entry.value !== null;
-          if (!connection.ready) {
-            connection.preview.length = 0;
-            continue;
+      while (serialConnectionRef.current === connection && port.readable) {
+        const reader = port.readable.getReader();
+        connection.reader = reader;
+        const decoder = new TextDecoder();
+        try {
+          while (serialConnectionRef.current === connection) {
+            const { value, done } = await reader.read();
+            if (done || serialConnectionRef.current !== connection) return;
+            pending += decoder.decode(value, { stream: true });
+            if (discardPartialLine) {
+              const boundary = pending.indexOf("\n");
+              if (boundary < 0) { pending = ""; continue; }
+              pending = pending.slice(boundary + 1);
+              discardPartialLine = false;
+            }
+            const lines = pending.split("\n");
+            pending = lines.pop() || "";
+            if (pending.length > 1024) pending = "";
+            for (const line of lines) {
+              const entry = parse(line);
+              if (!entry) continue;
+              connection.latest = entry;
+              connection.updated = true;
+              connection.lastReceivedAt = performance.now();
+              connection.ready = entry.value !== null;
+              if (!connection.ready) {
+                connection.preview.length = 0;
+                continue;
+              }
+              connection.count += 1;
+              if (entry.source === "Vernier") vernierCaptureRef.current.push(entry);
+              if (isRecordingRef.current) recordingDataRef.current.spirometer.push(entry);
+              const previous = connection.preview[connection.preview.length - 1];
+              if (!previous || entry.elapsedTime < previous.elapsedTime || entry.elapsedTime - previous.elapsedTime >= 50) {
+                connection.preview.push(entry);
+                if (connection.preview.length > MAX_POINTS) connection.preview.shift();
+              }
+            }
           }
-          connection.count += 1;
-          if (entry.source === "Vernier") vernierCaptureRef.current.push(entry);
-          if (isRecordingRef.current) recordingDataRef.current.spirometer.push(entry);
-          const previous = connection.preview[connection.preview.length - 1];
-          if (!previous || entry.elapsedTime < previous.elapsedTime || entry.elapsedTime - previous.elapsedTime >= 50) {
-            connection.preview.push(entry);
-            if (connection.preview.length > MAX_POINTS) connection.preview.shift();
-          }
+        } catch (error) {
+          if (serialConnectionRef.current !== connection) return;
+          if (!recoverableSerialErrors.has(error.name)) throw error;
+          // The browser replaces the readable stream after a recoverable error.
+          // Resume at a new line; bytes lost in the error cannot form a valid row.
+          pending = "";
+          discardPartialLine = true;
+          console.warn("Spirometer read interrupted; resuming:", error);
+        } finally {
+          reader.releaseLock();
+          connection.reader = null;
         }
       }
     } catch (error) {
       console.error("Spirometer read failed:", error);
     } finally {
-      reader.releaseLock();
       await port.close().catch(() => {});
       if (serialConnectionRef.current === connection) {
         serialConnectionRef.current = null;
@@ -317,10 +341,10 @@ const SensorPage = () => {
     let opened = false;
     try {
       port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
+      await port.open({ baudRate: 115200, bufferSize: 64 * 1024 });
       opened = true;
       const connection = {
-        port, reader: port.readable.getReader(), parse: createSpirometerParser(syncStartTime || Date.now()),
+        port, reader: null, parse: createSpirometerParser(syncStartTime || Date.now()),
         preview: [], count: 0, ready: false,
       };
       serialConnectionRef.current = connection;
@@ -345,7 +369,7 @@ const SensorPage = () => {
     const connection = serialConnectionRef.current;
     if (!connection) return;
     serialConnectionRef.current = null;
-    await connection.reader.cancel().catch(() => {});
+    await connection.reader?.cancel().catch(() => {});
     await connection.done;
     setSerialPort(null);
     setSpirometerVerified(false);
