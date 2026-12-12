@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "BreathTrack_Connectors")(type "KiCad")(uri "${KIPRJMOD}/BreathTrack_JST_GH_Footprint1/BreathTrack_Connectors.pretty")(options "")(descr ""))
+)

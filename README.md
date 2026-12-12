@@ -4,6 +4,9 @@ BreathTrack is a distributed breathing-motion acquisition system with one
 ESP32 main controller, four STM32G0 sensor hubs, twelve BNO085 sensors, and a
 shared 1 Mbit/s Classical CAN network.
 
+The [Rev A PCB designs](hardware/rev-a/README.md) include the editable KiCad
+projects and fabrication files for the main controller and three-sensor hub.
+
 ## Breathing dashboard and volume analysis
 
 The [recording dashboard](AMS---Breathing-Motion-Recording-System-APP/README.md)

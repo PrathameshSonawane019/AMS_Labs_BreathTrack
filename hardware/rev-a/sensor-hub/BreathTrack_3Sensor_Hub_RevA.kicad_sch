@@ -1,0 +1,189 @@
+(kicad_sch
+	(version 20250114)
+	(generator "eeschema")
+	(generator_version "9.0")
+	(uuid "27f4e9af-9673-42ef-bc0b-91edd78b485d")
+	(paper "A4")
+	(title_block
+		(title "BreathTrack 3-Sensor Smart Hub")
+		(rev "Rev A EVT")
+		(company "BreathTrack AMS")
+		(comment 1 "STM32G0B1, 3× BNO085 UART-SHTP, CAN")
+		(comment 2 "JLCPCB PCBA engineering prototype")
+	)
+	(lib_symbols)
+	(sheet
+		(at 27.305 90.17)
+		(size 81.28 53.34)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "480b502d-3d84-43a6-9e68-e909105b7d8c")
+		(property "Sheetname" "03_SENSOR_PORTS"
+			(at 27.305 89.4584 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "03_SENSOR_PORTS.kicad_sch"
+			(at 27.305 144.0946 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BreathTrack_3Sensor_Hub_RevA"
+				(path "/27f4e9af-9673-42ef-bc0b-91edd78b485d"
+					(page "4")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 121.92 23.495)
+		(size 76.2 46.355)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "480f3099-8f78-4c69-81d5-751b3459202a")
+		(property "Sheetname" "02_MCU_CLOCK_DEBUG"
+			(at 121.92 22.7834 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "02_MCU_CLOCK_DEBUG.kicad_sch"
+			(at 121.92 70.4346 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BreathTrack_3Sensor_Hub_RevA"
+				(path "/27f4e9af-9673-42ef-bc0b-91edd78b485d"
+					(page "3")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 125.095 88.9)
+		(size 74.295 54.61)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "b9a5c32f-b140-45ec-a8a4-41d39b5e47b9")
+		(property "Sheetname" "04_CAN_TRUNK"
+			(at 125.095 88.1884 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "04_CAN_TRUNK.kicad_sch"
+			(at 125.095 144.0946 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BreathTrack_3Sensor_Hub_RevA"
+				(path "/27f4e9af-9673-42ef-bc0b-91edd78b485d"
+					(page "5")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 26.67 23.495)
+		(size 81.915 46.355)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "e6136b9c-ab19-42cd-a27a-a43643601bbd")
+		(property "Sheetname" "01_POWER_INPUT.kicad_sch"
+			(at 26.67 22.7834 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "01_POWER_INPUT.kicad_sch.kicad_sch"
+			(at 26.67 70.4346 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BreathTrack_3Sensor_Hub_RevA"
+				(path "/27f4e9af-9673-42ef-bc0b-91edd78b485d"
+					(page "2")
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)

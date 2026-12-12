@@ -1,0 +1,190 @@
+(kicad_sch
+	(version 20250114)
+	(generator "eeschema")
+	(generator_version "9.0")
+	(uuid "1ba18095-dba7-43a1-a725-931748d4bc3f")
+	(paper "A4")
+	(title_block
+		(title "BreathTrack AMS")
+		(date "2026-06-11")
+		(rev "Rev 0.1")
+		(comment 1 "ESP32 DevKit carrier board")
+		(comment 2 "2x I2C MUX + 12x BNO085")
+		(comment 3 "Prototype version")
+	)
+	(lib_symbols)
+	(sheet
+		(at 86.995 37.465)
+		(size 45.72 12.7)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "86b3646e-a0e7-4621-8014-d02415c55770")
+		(property "Sheetname" "03_3V3_SENSOR_REGULATOR"
+			(at 86.995 36.7534 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "03_3V3_SENSOR_REGULATOR.kicad_sch"
+			(at 86.995 50.7496 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BNO085_Main_Controller_CAN_RevA"
+				(path "/1ba18095-dba7-43a1-a725-931748d4bc3f"
+					(page "3")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 180.34 36.83)
+		(size 26.035 19.05)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "9d240d62-7ed0-45b7-b20d-d82ae2b87331")
+		(property "Sheetname" "04_MAIN_CAN_INTERFACE"
+			(at 180.34 36.1184 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "04_MAIN_CAN_INTERFACE.kicad_sch"
+			(at 180.34 56.4646 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BNO085_Main_Controller_CAN_RevA"
+				(path "/1ba18095-dba7-43a1-a725-931748d4bc3f"
+					(page "5")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 136.525 36.83)
+		(size 30.48 15.24)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "d1153301-5396-406f-b5dc-a55b646baf36")
+		(property "Sheetname" "07_ESP32_DEVKIT_CARRIER"
+			(at 136.525 36.1184 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "07_ESP32_DEVKIT_CARRIER.kicad_sch"
+			(at 136.525 52.6546 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BNO085_Main_Controller_CAN_RevA"
+				(path "/1ba18095-dba7-43a1-a725-931748d4bc3f"
+					(page "7")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 35.56 38.1)
+		(size 48.26 12.7)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "fdb8fa80-9576-4340-a63d-c7e4fe0552eb")
+		(property "Sheetname" "USB C Connector"
+			(at 35.56 37.3884 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "USB C Connector.kicad_sch"
+			(at 35.56 51.3846 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "BNO085_Main_Controller_CAN_RevA"
+				(path "/1ba18095-dba7-43a1-a725-931748d4bc3f"
+					(page "2")
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)
