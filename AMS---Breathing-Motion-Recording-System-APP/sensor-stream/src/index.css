@@ -303,6 +303,8 @@ button { border: 0; }
 .chart-section-header span { max-width: 45%; overflow: hidden; color: var(--ink-500); font-size: 0.72rem; text-overflow: ellipsis; white-space: nowrap; }
 .chart-card { margin-bottom: 14px; padding: 17px 12px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
 .chart-card h3 { margin: 0 0 10px 8px; color: var(--ink-700); font-size: 0.8rem; font-weight: 800; }
+.breathing-placeholder { margin: 0; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink-700); font-size: 0.875rem; }
+.comparison-note { margin: 4px 8px 8px; color: var(--ink-500); font-size: 0.78rem; }
 .empty-state { min-height: 560px; display: grid; place-items: center; text-align: center; }
 .empty-state-icon { width: 76px; height: 76px; margin: 0 auto 20px; display: grid; place-items: center; color: var(--primary); background: var(--primary-soft); border-radius: 24px; font-size: 1.9rem; }
 .empty-state h3 { margin: 0; font-size: 1.35rem; letter-spacing: -0.035em; }

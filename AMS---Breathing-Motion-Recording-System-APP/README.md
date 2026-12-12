@@ -57,8 +57,15 @@ The current ESP32 controller uses the versioned binary WebSocket v2 protocol
 documented in `../docs/web-telemetry-protocol.md`. FastAPI validates each batch,
 keeps the latest samples as a preview cache, and forwards every received sample
 to React in complete `sensorBatch` messages. The browser retains all incoming
-samples for CSV export. Charts select points at 20 Hz and refresh at 10 Hz,
-independently of acquisition and recording counts.
+samples for CSV export. Individual channel charts select up to 20 points per
+second. The combined breathing trace uses 100 ms bins. The display refreshes
+at 10 Hz, independently of acquisition and recording counts.
+
+Open the [recording dashboard](http://localhost:3000/main) for live comparison.
+Connect and zero the optional Vernier before starting the sensor stream. The
+**Combined IMU breathing pattern** chart shows relative motion on the left axis
+and signed spirometer volume in litres on the right. The offline estimator uses
+the downloaded combined CSV. See the [breath comparison guide](../docs/breath-comparison.md).
 
 The dashboard's **Sensors sending data** count requires advancing valid samples
 and expires a sensor after 1.5 seconds without new data (checked every 100 ms).

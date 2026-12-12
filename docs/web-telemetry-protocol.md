@@ -47,9 +47,16 @@ previous individual `sensorSample` messages.
 
 Initial latest-sample previews carry `cached: true`; these populate chart
 previews without increasing live counts or recorded sample totals. Recording
-and CSV export retain every received non-duplicate sample. Only chart points
-are selected at 20 Hz; UI snapshots refresh at 10 Hz. Stop waits for a terminal
+and CSV export retain every received non-duplicate sample. Individual-channel
+previews select up to 20 points per second. The combined IMU preview groups
+valid accelerations into 100 ms bins. UI snapshots refresh at 10 Hz. Stop waits for a terminal
 controller state with `queueDepth == 0` before exporting the final samples.
+
+The viewer anchors the newest device timestamp in the first live batch of a
+session to browser receipt time. Cached samples cannot set that anchor. Vernier
+USB samples use the Arduino clock with a separate browser receipt anchor.
+The [comparison chart](breath-comparison.md) uses the resulting browser timestamps
+to display both streams together. USB and Wi-Fi delays limit timing precision.
 
 ## Control messages
 

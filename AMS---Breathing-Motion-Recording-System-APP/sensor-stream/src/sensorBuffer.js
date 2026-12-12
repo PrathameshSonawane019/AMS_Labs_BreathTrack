@@ -1,3 +1,5 @@
+import { BreathingPattern } from "./breathingPattern";
+
 // Receiving and retaining samples is independent of React/chart refreshes.
 export const SENSOR_UI_UPDATE_MS = 100;
 const CHART_SAMPLE_INTERVAL_MS = 50;
@@ -18,6 +20,7 @@ export function sensorSamples(message) {
 export class SensorBuffer {
   constructor(maxChartPoints = 100) {
     this.maxChartPoints = maxChartPoints;
+    this.breathing = new BreathingPattern();
     this.samples = {};
     this.charts = {};
     this.latest = {};
@@ -39,6 +42,7 @@ export class SensorBuffer {
     const token = `${entry.SessionID}:${entry.SampleCounter}:${entry.SensorTimestampUs}`;
     if (this.lastTokens[deviceId] === token) return false;
     this.lastTokens[deviceId] = token;
+    this.breathing.add(deviceId, entry);
     (this.samples[deviceId] ||= []).push(entry);
     this.total += 1;
     this.latest[deviceId] = entry;
@@ -69,6 +73,7 @@ export class SensorBuffer {
     this.dirty = false;
     return {
       charts: Object.fromEntries(Object.entries(this.charts).map(([id, rows]) => [id, [...rows]])),
+      breathing: this.breathing.snapshot(),
       thisMinute: Object.fromEntries(Object.entries(this.minuteCounts).map(([id, counts]) => [id, counts.current])),
       lastMinute: Object.fromEntries(Object.entries(this.minuteCounts).map(([id, counts]) => [id, counts.previous])),
       total: this.total,

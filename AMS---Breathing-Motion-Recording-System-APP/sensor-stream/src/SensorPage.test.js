@@ -2,10 +2,15 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import SensorPage from "./SensorPage";
 import { TextDecoder, TextEncoder } from "util";
 
+let mockComparisonRows;
 jest.mock("recharts", () => {
   const Container = ({ children }) => <div>{children}</div>;
   const Empty = () => null;
-  return { ResponsiveContainer: Container, LineChart: Container, Line: Empty,
+  const Chart = ({ data, children }) => {
+    if (data?.[0]?.offsetMs !== undefined) mockComparisonRows = data;
+    return <div>{children}</div>;
+  };
+  return { ResponsiveContainer: Container, LineChart: Chart, Line: Empty,
     XAxis: Empty, YAxis: Empty, CartesianGrid: Empty, Tooltip: Empty, Legend: Empty };
 });
 
@@ -21,6 +26,7 @@ beforeEach(() => {
   jest.useFakeTimers("modern");
   jest.setSystemTime(new Date("2026-11-06T12:00:00Z"));
   sockets = [];
+  mockComparisonRows = [];
   global.WebSocket = TestWebSocket;
 });
 afterEach(() => {
@@ -122,6 +128,25 @@ test("full-rate batches export every sample including zero values", () => {
   } finally { downloads.restore(); }
 });
 
+test("shows combined motion from multiple IMUs without a spirometer or sensor selection", () => {
+  render(<SensorPage />);
+  status();
+  for (let ms = 0; ms < 6000; ms += 100) {
+    const motion = Math.sin(2 * Math.PI * ms / 5000);
+    receive({ type: "sensorBatch", moduleId: "Hub", mac: "TEST", sessionId: 1,
+      samples: [motion, -motion].map((x, i) => ({
+        sensorId: String(i), sampleCounter: ms / 100, timestampUs: ms * 1000,
+        validityFlags: 3, accel: [x, 0, 9.81], gyro: [0, 0, 0], mag: [0, 0, 0]
+      })) });
+  }
+  advance(150);
+  expect(screen.getByText("2 IMUs contributing")).toBeInTheDocument();
+  expect(screen.getByText(/Relative breathing motion/)).toBeInTheDocument();
+  expect(metric("Sensor data points")).toBe("120");
+  advance(1800);
+  expect(screen.getByText("Last readings")).toBeInTheDocument();
+});
+
 test("stop waits for the ESP32 queue to drain before downloading the final samples", () => {
   const downloads = captureDownloads();
   try {
@@ -156,7 +181,7 @@ test("viewer reconnects after a server restart without resetting retained sample
   expect(metric("Sensor data points")).toBe("3");
 });
 
-test("Vernier displays calibrated flow and exports every ready row without an ESP32 session", async () => {
+test("Vernier works alone, then overlays signed volume with IMUs that started on a different clock", async () => {
   const downloads = captureDownloads();
   const originalDecoder = global.TextDecoder;
   const originalEncoder = global.TextEncoder;
@@ -194,6 +219,24 @@ test("Vernier displays calibrated flow and exports every ready row without an ES
     fireEvent.click(screen.getByRole("button", { name: "Download spirometer CSV" }));
     expect(downloads.blobs[0].split("\n")).toHaveLength(3);
     expect(downloads.blobs[0]).toContain("flowLps,volumeL,voltageV,zeroState,sampleSequence,deviceTimeUs");
+    // A cached IMU sample on an old device timestamp cannot establish the time
+    // origin for the live IMUs. The Arduino has already been running separately.
+    receive({ type: "sensorSample", cached: true, moduleId: "Hub", mac: "TEST",
+      sensorId: "0", sessionId: 1, timestampUs: 30000, sampleCounter: 1,
+      validityFlags: 3, accel: [0, 0, 9.81], gyro: [0, 0, 0], mag: [0, 0, 0] });
+    for (let i = 0; i <= 70; i++) {
+      const b = Math.sin(i / 8);
+      receive({ type: "sensorSample", moduleId: "Hub", mac: "TEST", sensorId: "0", sessionId: 1,
+        timestampUs: 900000000 + i * 100000, sampleCounter: 90000 + i, validityFlags: 3,
+        accel: [b, 0, 9.81], gyro: [0, 0, 0], mag: [0, 0, 0] });
+      await receiveSerial(`SPR,${21 + 10*i},${210000 + i*100000},2.3,0.77,${b.toFixed(5)},2\n`);
+      advance(100);
+    }
+    expect(screen.getByText(/IMU motion and spirometer volume/)).toBeInTheDocument();
+    const paired = mockComparisonRows.filter(p => p.motion !== null && p.volumeL !== null);
+    expect(paired.length).toBeGreaterThan(25);
+    expect(paired.some(p => p.volumeL < 0)).toBe(true);
+    expect(paired.every(p => p.volumeL !== 0.77)).toBe(true); // Airflow is a different channel.
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Disconnect spirometer" })));
     expect(port.close).toHaveBeenCalledTimes(1);
   } finally {

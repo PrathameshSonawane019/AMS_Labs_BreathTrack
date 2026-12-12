@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   LineChart,
   Line,
@@ -12,6 +12,11 @@ import {
 import { CONTROLLER_FRESHNESS_MS, liveSensorIds, observeSensorSample } from "./liveSensors";
 import { SensorBuffer, SENSOR_UI_UPDATE_MS, sensorSamples } from "./sensorBuffer";
 import { createSpirometerParser } from "./spirometerSerial";
+import BreathComparisonChart from "./BreathComparisonChart";
+import { compareBreaths, COMPARISON_WINDOW_MS } from "./breathComparison";
+
+const SPIROMETER_PREVIEW_MS = 50;
+const VOLUME_PREVIEW_POINTS = Math.ceil(COMPARISON_WINDOW_MS / SPIROMETER_PREVIEW_MS) + 1;
 
 const vernierColumns = ["source", "flowLps", "volumeL", "voltageV", "deviceTimeUs", "sampleSequence", "zeroState"];
 const vernierStatus = ["Zero required", "Zeroing with no airflow…", "Zeroed", "Zero rejected. Check the connection and keep the flow head still."];
@@ -197,6 +202,7 @@ function Chart({ data, keys, title, yAxisDomain }) {
 // ---------------- Main SensorPage ----------------
 const SensorPage = () => {
   const [allData, setAllData] = useState({});
+  const [breathingData, setBreathingData] = useState([]);
   const [spirometerData, setSpirometerData] = useState([]);
   const [selectedDevice, setSelectedDevice] = useState(null);
   const [latest, setLatest] = useState(null);
@@ -214,7 +220,8 @@ const SensorPage = () => {
   const [sensorThisMinuteCount, setSensorThisMinuteCount] = useState({});
   const [controllerStatus, setControllerStatus] = useState(null);
   const [commandPending, setCommandPending] = useState(null);
-  const sensorBufferRef = useRef(new SensorBuffer());
+  const sensorBufferRef = useRef(null);
+  if (!sensorBufferRef.current) sensorBufferRef.current = new SensorBuffer();
   const MAX_POINTS = 100;
   const wsRef = useRef(null);
   const serialConnectionRef = useRef(null);
@@ -288,6 +295,10 @@ const SensorPage = () => {
             for (const line of lines) {
               const entry = parse(line);
               if (!entry) continue;
+              if (entry.source === "Vernier" && connection.latest?.source === "Vernier" &&
+                  ((entry.sampleSequence - connection.latest.sampleSequence) >>> 0) > 0x7fffffff) {
+                connection.preview.length = 0;
+              }
               connection.latest = entry;
               connection.updated = true;
               connection.lastReceivedAt = performance.now();
@@ -300,9 +311,10 @@ const SensorPage = () => {
               if (entry.source === "Vernier") vernierCaptureRef.current.push(entry);
               if (isRecordingRef.current) recordingDataRef.current.spirometer.push(entry);
               const previous = connection.preview[connection.preview.length - 1];
-              if (!previous || entry.elapsedTime < previous.elapsedTime || entry.elapsedTime - previous.elapsedTime >= 50) {
+              if (!previous || entry.elapsedTime < previous.elapsedTime || entry.elapsedTime - previous.elapsedTime >= SPIROMETER_PREVIEW_MS) {
                 connection.preview.push(entry);
-                if (connection.preview.length > MAX_POINTS) connection.preview.shift();
+                const limit = entry.source === "Vernier" ? VOLUME_PREVIEW_POINTS : MAX_POINTS;
+                if (connection.preview.length > limit) connection.preview.shift();
               }
             }
           }
@@ -381,6 +393,10 @@ const SensorPage = () => {
     try {
       writer = serialPort.writable.getWriter();
       await writer.write(new TextEncoder().encode(`${command}\n`));
+      if (command === "r" && serialConnectionRef.current?.port === serialPort) {
+        serialConnectionRef.current.preview.length = 0;
+        setSpirometerData([]);
+      }
     } catch (error) {
       console.error("Spirometer command failed:", error);
       setConnectionStatus("Spirometer command failed");
@@ -404,6 +420,7 @@ const SensorPage = () => {
     sensorBufferRef.current = new SensorBuffer();
     setReceivedSampleCount(0);
     setAllData({});
+    setBreathingData([]);
     setSensorThisMinuteCount({});
     setSensorLastMinuteCount({});
     setLatest(null);
@@ -461,6 +478,7 @@ const SensorPage = () => {
       const snapshot = sensorBufferRef.current.snapshot();
       if (snapshot) {
         setAllData(snapshot.charts);
+        setBreathingData(snapshot.breathing);
         setSensorThisMinuteCount(snapshot.thisMinute);
         setSensorLastMinuteCount(snapshot.lastMinute);
         setReceivedSampleCount(snapshot.total);
@@ -562,7 +580,9 @@ const SensorPage = () => {
               return;
             }
             
-            for (const sample of sensorSamples(parsed)) {
+            const samples = sensorSamples(parsed);
+            const receivedAt = Date.now();
+            for (const sample of samples) {
               if (!sample.accel || !sample.gyro || !sample.mag ||
                   sample.sensorId === undefined || !sample.mac || !sample.moduleId) continue;
               const parsed = sample;
@@ -570,11 +590,17 @@ const SensorPage = () => {
               const deviceId = `${parsed.moduleId}_${parsed.sensorId}_${parsed.mac}`;
               const elapsedTime = Number(parsed.timestampUs) / 1000;
 
-              if (sensorSessionIdRef.current !== parsed.sessionId) {
+              if (!Number.isFinite(elapsedTime)) continue;
+              if (!parsed.cached && (sensorSessionEpochRef.current === null || sensorSessionIdRef.current !== parsed.sessionId)) {
+                // Backdate the older samples in the first Wi-Fi batch. Cached
+                // samples from before this viewer connected cannot set the clock.
+                const latestUs = samples.reduce((latest, s) => !s.cached && s.sessionId === parsed.sessionId && Number.isFinite(s.timestampUs)
+                  ? Math.max(latest, s.timestampUs) : latest, parsed.timestampUs);
                 sensorSessionIdRef.current = parsed.sessionId;
-                sensorSessionEpochRef.current = Date.now() - elapsedTime;
+                sensorSessionEpochRef.current = receivedAt - latestUs / 1000;
               }
-              const wallTimestamp = (sensorSessionEpochRef.current || Date.now()) + elapsedTime;
+              const wallTimestamp = sensorSessionEpochRef.current !== null && sensorSessionIdRef.current === parsed.sessionId
+                ? sensorSessionEpochRef.current + elapsedTime : receivedAt;
 
               observeSensorSample(sensorPresence, deviceId, parsed, performance.now());
 
@@ -666,6 +692,10 @@ const SensorPage = () => {
   }, [sensorStreamReady, spirometerVerified, isRecording, controllerStatus]);
 
   const currentData = (allData[selectedDevice] || []).slice(-MAX_POINTS);
+  const contributingIMUs = breathingData[breathingData.length - 1]?.contributors || 0;
+  const comparisonRows = useMemo(() => compareBreaths(breathingData, spirometerData), [breathingData, spirometerData]);
+  const hasBreathingTrace = comparisonRows.some(point => point.motion !== null);
+  const hasVolumeTrace = comparisonRows.some(point => point.volumeL !== null);
   const currentSpirometerData = spirometerData.slice(-MAX_POINTS);
   const isVernier = latestSpirometer?.source === "Vernier";
   const spirometerExport = vernierCaptureRef.current.length ? vernierCaptureRef.current : recordingDataRef.current.spirometer;
@@ -830,6 +860,21 @@ const SensorPage = () => {
       </aside>
 
       <section className="sensor-main" aria-label="Live charts">
+        <section className="chart-section" aria-label="Combined IMU breathing pattern">
+          <header className="chart-section-header">
+            <h2>Combined IMU breathing pattern</h2>
+            <span>{sensorStreamReady && contributingIMUs
+              ? `${contributingIMUs} ${contributingIMUs === 1 ? "IMU" : "IMUs"} contributing`
+              : hasBreathingTrace ? "Last readings" : "Waiting for motion"}</span>
+          </header>
+          {hasBreathingTrace || hasVolumeTrace ? (
+            <BreathComparisonChart rows={comparisonRows} hasVolume={hasVolumeTrace} />
+          ) : (
+            <p className="breathing-placeholder">{sensorStreamReady || isRecording
+              ? "Learning the motion pattern. Breathe naturally for a few seconds."
+              : "Start the sensor stream to see breathing motion from the connected IMUs."}</p>
+          )}
+        </section>
         {currentSpirometerData.length > 0 && (
           <section className="chart-section">
             <header className="chart-section-header">

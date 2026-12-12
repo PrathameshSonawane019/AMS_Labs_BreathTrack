@@ -4,6 +4,14 @@ BreathTrack is a distributed breathing-motion acquisition system with one
 ESP32 main controller, four STM32G0 sensor hubs, twelve BNO085 sensors, and a
 shared 1 Mbit/s Classical CAN network.
 
+## Breathing dashboard and volume analysis
+
+The [recording dashboard](AMS---Breathing-Motion-Recording-System-APP/README.md)
+combines the active IMUs into a live breathing-motion trace. A USB-connected
+Vernier spirometer adds a signed volume trace in litres on the same timeline.
+The [breath comparison guide](docs/breath-comparison.md) covers setup, how to
+read the graph, and how to estimate per-breath volume offline from a combined CSV.
+
 ## Firmware status
 
 - The shared CAN protocol and tested codec are in `shared/protocol`.
